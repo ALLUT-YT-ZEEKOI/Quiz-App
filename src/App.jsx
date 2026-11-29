@@ -30,7 +30,6 @@ import { ProfileManagement } from './components/profile/ProfileManagement';
 import { DoubtsDashboard } from './components/doubts/DoubtsDashboard';
 import { StudentRegistrations } from './components/students/StudentRegistrations';
 import { StudentSavedQuestions } from './components/saved/StudentSavedQuestions';
-import { PinnedTests } from './components/student/PinnedTests';
 import { AdminSavedQuestions } from './components/saved/AdminSavedQuestions';
 import { DataImportBanner, ServerLoadingScreen } from './components/admin/DataImportBanner';
 import { StudentPermissions } from './components/admin/StudentPermissions';
@@ -68,13 +67,12 @@ const AppContent = () => {
   const viewBlocked = isStudent && !attemptInProgress && viewModule !== null && !studentModules[viewModule];
   const firstAllowedModule = STUDENT_MODULES.find((m) => studentModules[m.id]);
 
-  // Results now live inside each area (subject modules, mock tests, live exams). Links to the old
-  // Quiz & Assessments / Marks & Answers / Student Answers pages land on Subjects & Curriculum.
+  const retiredView = ['results', 'quizzes', 'review', 'answers', 'pinned-tests'].includes(activeView);
   useEffect(() => {
-    if (['results', 'quizzes', 'review', 'answers'].includes(activeView)) {
+    if (retiredView) {
       setActiveView('subjects');
     }
-  }, [activeView, setActiveView]);
+  }, [retiredView, setActiveView]);
 
   useEffect(() => {
     if (viewBlocked && firstAllowedModule) {
@@ -140,8 +138,6 @@ const AppContent = () => {
       return <RankingsDashboard />;
     }
 
-    if (isStudent && activeView === 'pinned-tests') return <PinnedTests />;
-
     // Saved questions: students revise their own; the admin sees who saved what
     if (activeView === 'saved') {
       return isStudent ? <StudentSavedQuestions /> : <AdminSavedQuestions />;
@@ -162,8 +158,7 @@ const AppContent = () => {
       return <MockTestsMain />;
     }
 
-    // Removed pages (results are inside each area now); redirecting
-    if (['results', 'quizzes', 'review', 'answers'].includes(activeView)) {
+    if (retiredView) {
       return null;
     }
 

@@ -207,3 +207,25 @@ export const quizMarks = (correct, wrong, total, negativeMark = 0) => {
     scorePct: total ? Math.round((Math.max(0, marks) / total) * 100) : 0
   };
 };
+
+// ---------------------------------------------------------------------------
+// Visibility of practice questions (admin's eye toggle in Questions & Answers):
+//   section.qaHidden = true          -> the whole section's questions are hidden from students
+//   section.hiddenDays = { "2": true } -> only that day's questions are hidden
+// The backend applies the same rule (backend/src/services/contentAccess.js).
+// ---------------------------------------------------------------------------
+
+/** True when the admin hid this section's questions from students. */
+export const isSectionQaHidden = (module, sectionId) =>
+  !!(module?.sections || []).find((s) => s.id === sectionId)?.qaHidden;
+
+/** True when the admin hid this one day (the day's own switch, not its section's). */
+export const isDayHidden = (module, sectionId, day) =>
+  !!(module?.sections || []).find((s) => s.id === sectionId)?.hiddenDays?.[String(Number(day) || 1)];
+
+/** True when students may not see this question (its section or its day is hidden). */
+export const isQuestionHiddenFromStudents = (module, q) => {
+  const section = (module?.sections || []).find((s) => s.id === q?.sectionId);
+  if (!section) return false; // unsorted questions follow the module's own Q&A access
+  return !!section.qaHidden || !!section.hiddenDays?.[String(Number(q.day) || 1)];
+};

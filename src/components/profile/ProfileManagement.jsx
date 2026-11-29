@@ -3,9 +3,10 @@ import { useApp } from '../../context/AppContext';
 import { Save, KeyRound } from 'lucide-react';
 import { PageHeader } from '../common/PageHeader';
 import { APP_VERSION } from '../../utils/version';
+import { GetInTouchCard, ContactInfoEditor } from './ContactCard';
 
 export const ProfileManagement = () => {
-  const { currentUser, currentRole, updateStudent, showToast, setActiveView, studentAccounts } = useApp();
+  const { currentUser, currentRole, updateStudent, showToast, setActiveView, studentAccounts, contactInfo } = useApp();
   const account = (studentAccounts || []).find((a) => a.studentId === currentUser?.id);
 
   const [name, setName] = useState(currentUser?.name || '');
@@ -140,6 +141,9 @@ export const ProfileManagement = () => {
           </div>
         </form>
       </div>
+      {/* Students: the admin's contact details. Admin: edit them. */}
+      {currentRole === 'student' ? <GetInTouchCard info={contactInfo} /> : <ContactInfoEditor />}
+
       {/* Registered students can change their login password */}
       {account && <ChangePasswordCard account={account} />}
 

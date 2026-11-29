@@ -1,21 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Clock, ListChecks, Play, RotateCcw, Eye, CheckCircle2, ClipboardList, Timer, AlertTriangle, Lock } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Clock, ListChecks, Play, RotateCcw, Eye, CheckCircle2, ClipboardList, Timer, AlertTriangle, Lock } from 'lucide-react';
+import { CardPin, useCardPins } from '../common/CardPin';
+import { MockTestCardGrid } from './MockTestCardGrid';
 import { useApp } from '../../context/AppContext';
-import { TestPinButton } from '../student/PinnedTests';
-import { OPEN_MOCK_TEST, takeOpenRequest } from '../../utils/openRequest';
 import { QuestionSearchBox, SearchResultCard, questionMatches } from '../common/QuestionSearch';
 import { PageHero, Modal, primaryBtn, secondaryBtn } from './MockTestUi';
 import { formatDuration, groupByDay, getLocalSession, canStudentSeeMockTest, isPrivateMockTest } from '../../utils/mockTests';
 
 export const StudentMockTests = ({ onStart, onViewResult }) => {
+  const pins = useCardPins('mock');
   const { mockTests, mockAttempts, currentUserId, checkEnrollmentStatus, curriculumSubjects } = useApp();
   const [confirming, setConfirming] = useState(null);
   const [starting, setStarting] = useState(false);
-
-  useEffect(() => {
-    const id = takeOpenRequest(OPEN_MOCK_TEST);
-    if (id) document.getElementById(`mock-test-${id}`)?.focus();
-  }, []);
 
   // Only tests this student may take: enabled, and public or private to a batch they're in.
   // (The server doesn't send the others; this also covers offline mode and subscriptions that just ended.)
@@ -97,14 +93,9 @@ export const StudentMockTests = ({ onStart, onViewResult }) => {
         </div>
       )}
 
-      {!term && days.map(({ day, tests }) => (
-        <section key={day} className="space-y-3">
-          <h2 className="text-sm sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-            <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 text-[#087F8C] dark:text-teal-300" />
-            Day {day}
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
-            {tests.map((test) => {
+      {!term && days.length > 0 && (
+        <MockTestCardGrid days={days} pinnedIds={pins.ids} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
+            {(test, pinned) => {
               const attempts = myAttempts.get(test.id) || [];
               const latest = attempts[0];
               const best = attempts.reduce((m, a) => Math.max(m, a.percentage || 0), 0);
@@ -115,8 +106,6 @@ export const StudentMockTests = ({ onStart, onViewResult }) => {
               return (
                 <article
                   key={test.id}
-                  id={`mock-test-${test.id}`}
-                  tabIndex={-1}
                   aria-label={test.title}
                   className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border shadow-subtle flex flex-col gap-4 ${
                     inProgress ? 'border-amber-300 dark:border-amber-700' : 'border-slate-200 dark:border-slate-800'
@@ -124,6 +113,7 @@ export const StudentMockTests = ({ onStart, onViewResult }) => {
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5 flex-wrap">
+                      {pinned && <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Day {test.day || 1}</span>}
                       {inProgress && (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300">In progress</span>
                       )}
@@ -148,9 +138,9 @@ export const StudentMockTests = ({ onStart, onViewResult }) => {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
                       <h3 className="min-w-0 text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug break-words">{test.title}</h3>
-                      <TestPinButton target={{ kind: 'mock', testId: test.id }} title={test.title} />
+                      <CardPin pins={pins} id={test.id} label={test.title} />
                     </div>
                     {test.description && <p className="text-xs text-slate-500 dark:text-slate-400">{test.description}</p>}
                   </div>
@@ -191,10 +181,9 @@ export const StudentMockTests = ({ onStart, onViewResult }) => {
                   </div>
                 </article>
               );
-            })}
-          </div>
-        </section>
-      ))}
+            }}
+        </MockTestCardGrid>
+      )}
 
       <Modal
         open={!!confirming}

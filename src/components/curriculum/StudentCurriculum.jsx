@@ -6,6 +6,8 @@ import { takeOpenRequest, OPEN_CURRICULUM } from '../../utils/openRequest';
 import { ModuleResults } from './ModuleResults';
 import { ModuleNotesBoard } from './ModuleNotesBoard';
 import { StudentQuizPicker } from './StudentQuizPicker';
+import { ReorderGrid } from '../common/ReorderGrid';
+import { CardPin, useCardPins } from '../common/CardPin';
 import {
   questionsForTest,
   testKeyOf,
@@ -68,6 +70,7 @@ const ALL_CONTENT = { videos: true, notes: true, questions: true, results: true 
 export const StudentCurriculum = () => {
   const {
     curriculumSubjects,
+    currentUserId,
     curriculumAttempts,
     recordCurriculumAttempt,
     currentUser,
@@ -91,6 +94,7 @@ export const StudentCurriculum = () => {
 
   // Navigation hierarchy: null = Subjects list; object = selected subject
   const [selectedSubject, setSelectedSubject] = useState(null);
+  const pins = useCardPins('subject');
   const [selectedModule, setSelectedModule] = useState(null);
   const [focusSection, setFocusSection] = useState(null);
 
@@ -136,9 +140,11 @@ export const StudentCurriculum = () => {
   const [payStudentPhone, setPayStudentPhone] = useState(currentUser?.phone || '+91 98471 22334');
   const [payScreenshot, setPayScreenshot] = useState(null);
   const [payTransactionId, setPayTransactionId] = useState('');
+  // Answers to the admin's questions for this subject: { [questionId]: text }
+  const [payAnswers, setPayAnswers] = useState({});
   const [pendingModalSubject, setPendingModalSubject] = useState(null);
 
-  const studentId = currentUser?.id || 'STU001';
+  const studentId = currentUserId;
 
   // "₹499 · 60 days" style label for a subject's plan
   const planLabel = (sub) =>
@@ -155,6 +161,7 @@ export const StudentCurriculum = () => {
     setPayStudentPhone(currentUser?.phone || '+91 98471 22334');
     setPayScreenshot(null);
     setPayTransactionId('');
+    setPayAnswers({});
   };
 
   const handleScreenshotUpload = (e) => {
@@ -188,6 +195,15 @@ export const StudentCurriculum = () => {
       return;
     }
 
+    // The admin's questions for this subject
+    const enrollQuestions = (payModalSubject.enrollQuestions || []).filter((q) => q?.question);
+    const missing = enrollQuestions.find((q) => q.required !== false && !String(payAnswers[q.id] || '').trim());
+    if (missing) {
+      showToast(`Please answer: ${missing.question}`, 'warning');
+      document.getElementById(`enroll-answer-${missing.id}`)?.focus();
+      return;
+    }
+
     submitSubscriptionRequest({
       subjectId: payModalSubject.id,
       subjectName: payModalSubject.name,
@@ -197,12 +213,18 @@ export const StudentCurriculum = () => {
       studentId: currentUser?.id || 'STU001',
       studentName: payStudentName.trim(),
       studentPhone: payStudentPhone.trim(),
+      answers: enrollQuestions.map((q) => ({
+        questionId: q.id,
+        question: q.question,
+        answer: String(payAnswers[q.id] || '').trim().slice(0, 1000)
+      })),
       studentAvatar: currentUser?.avatar || 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=250'
     });
 
     setPayModalSubject(null);
     setPayScreenshot(null);
     setPayTransactionId('');
+    setPayAnswers({});
   };
 
   const currentSubject = selectedSubject
@@ -798,7 +820,6 @@ export const StudentCurriculum = () => {
         {/* ================================================================= */}
         {moduleMode === 'quiz' && moduleAccess.questions && !quizTarget && (
           <StudentQuizPicker
-            subjectId={currentSubject.id}
             module={currentModule}
             myAttempts={myModuleAttempts}
             onStart={(target, level) => handleStartQuiz(level, target)}
@@ -1390,6 +1411,34 @@ export const StudentCurriculum = () => {
                 </div>
               </div>
 
+              {/* The admin's questions for this subject */}
+              {(payModalSubject.enrollQuestions || []).some((q) => q?.question) && (
+                <div className="p-3 rounded-2xl bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200/70 dark:border-teal-900/50 space-y-2.5">
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                    <HelpCircle className="w-3.5 h-3.5 text-[#087F8C]" /> A few questions from your instructor
+                  </p>
+                  {(payModalSubject.enrollQuestions || [])
+                    .filter((q) => q?.question)
+                    .map((q, i) => (
+                      <div key={q.id}>
+                        <label htmlFor={`enroll-answer-${q.id}`} className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1 break-words">
+                          {i + 1}. {q.question} {q.required !== false ? '*' : <span className="font-normal text-slate-400">(optional)</span>}
+                        </label>
+                        <textarea
+                          id={`enroll-answer-${q.id}`}
+                          rows={2}
+                          maxLength={1000}
+                          required={q.required !== false}
+                          value={payAnswers[q.id] || ''}
+                          onChange={(e) => setPayAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                          placeholder="Your answer"
+                          className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 resize-y focus:outline-none focus:ring-2 focus:ring-[#087F8C]/20"
+                        />
+                      </div>
+                    ))}
+                </div>
+              )}
+
               {/* Payment Screenshot Attachment */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -1870,6 +1919,14 @@ export const StudentCurriculum = () => {
   // =========================================================================
   // VIEW 1: SUBJECTS DIRECTORY FOR STUDENTS (WITH SUBSCRIPTION STATUS)
   // =========================================================================
+  const courses = visibleSubjects.map((sub) => {
+    const enrollment = checkEnrollmentStatus(studentId, sub.id);
+    const subscription = getSubjectSubscription(studentId, sub.id);
+    const pinned = pins.ids.has(sub.id);
+    const subscribed = subscription && subscription.timing.state !== 'expired';
+    return { sub, enrollment, subscription, priority: pinned ? 0 : subscribed ? 1 : 2 };
+  }).sort((a, b) => a.priority - b.priority);
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Welcome Banner: Mobile App Style on Mobile, Tablet-Friendly, Premium SaaS on Desktop */}
@@ -1909,7 +1966,7 @@ export const StudentCurriculum = () => {
           <div className="flex items-center gap-2 sm:gap-3 shrink-0 pt-1 lg:pt-0">
             <div className="flex-1 sm:flex-initial flex items-center justify-center sm:flex-col gap-2 sm:gap-1 px-4 py-2 sm:p-4 rounded-xl sm:rounded-2xl bg-white/10 dark:bg-white/5 border border-white/10 backdrop-blur-md text-center min-w-[95px]">
               <span className="text-lg sm:text-2xl font-black text-emerald-400 leading-none">
-                {visibleSubjects.filter((s) => checkEnrollmentStatus(currentUser?.id || 'STU001', s.id) === 'active').length}
+                {courses.filter((course) => course.enrollment === 'active').length}
               </span>
               <span className="text-[10px] sm:text-[11px] uppercase tracking-wider font-bold text-slate-200">
                 Enrolled
@@ -1929,8 +1986,8 @@ export const StudentCurriculum = () => {
       </div>
 
       {/* Subjects Grid — 1 card per row on mobile, multi-col on larger screens */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-        {visibleSubjects.map((sub) => {
+      <ReorderGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+        {courses.map(({ sub, enrollment, subscription }) => {
           const totalModules = sub.modules?.length || 0;
           const totalVideos = (sub.modules || []).reduce(
             (acc, m) => acc + (m.videos?.length || 0),
@@ -1941,17 +1998,16 @@ export const StudentCurriculum = () => {
             0
           );
 
-          const enrollment = checkEnrollmentStatus(studentId, sub.id);
           const isEnrolled = enrollment === 'active';
           const isPending = enrollment === 'pending';
           const isExpired = enrollment === 'expired';
           const isFree = !sub.price || Number(sub.price) === 0;
-          const activeSub = isEnrolled && !isFree ? getSubjectSubscription(studentId, sub.id) : null;
+          const activeSub = isEnrolled && !isFree ? subscription : null;
 
           return (
             <div
               key={sub.id}
-              className="bg-white dark:bg-surface-darkCard rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs card-hover-lift flex flex-col justify-between group"
+              className={`bg-white dark:bg-surface-darkCard rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-2xs card-hover-lift flex flex-col justify-between group ${pins.pending?.id === sub.id ? 'relative z-10' : ''}`}
             >
               <div>
                 {/* Banner Thumbnail (Compact Aspect for 2 Cards in a Row) */}
@@ -2090,7 +2146,7 @@ export const StudentCurriculum = () => {
                     <div className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                       <CalendarClock className="w-3 h-3 shrink-0" />
                       <span className="truncate">
-                        Ended {formatDate(getSubjectSubscription(studentId, sub.id)?.timing.expiresAt)}
+                        Ended {formatDate(subscription?.timing.expiresAt)}
                       </span>
                     </div>
                   )}
@@ -2098,7 +2154,8 @@ export const StudentCurriculum = () => {
               </div>
 
               {/* Action Button: Enrolled vs Pending vs Locked */}
-              <div className="p-2 sm:p-3.5 pt-0 sm:pt-0 border-t border-slate-100 dark:border-slate-800/60 pt-1.5 sm:pt-2.5">
+              <div className="flex items-stretch gap-2 p-2 sm:p-3.5 border-t border-slate-100 dark:border-slate-800/60 pt-1.5 sm:pt-2.5">
+                <CardPin pins={pins} id={sub.id} label={sub.name} />
                 {isEnrolled ? (
                   <button
                     type="button"
@@ -2138,7 +2195,7 @@ export const StudentCurriculum = () => {
             </div>
           );
         })}
-      </div>
+      </ReorderGrid>
 
       {/* ================================================================= */}
       {/* MODAL: SUBSCRIBE & PAY VIA QR CODE                                */}

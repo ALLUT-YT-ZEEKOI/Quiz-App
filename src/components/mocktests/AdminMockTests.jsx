@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, CalendarDays, Clock, ListChecks, Pencil, Trash2, BarChart3, ClipboardList, Eye, EyeOff, RotateCcw, Globe, Lock, Shuffle, ListOrdered, MinusCircle } from 'lucide-react';
+import { Plus, Clock, ListChecks, Pencil, Trash2, BarChart3, ClipboardList, Eye, EyeOff, RotateCcw, Globe, Lock, Shuffle, ListOrdered, MinusCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { CardPin, useCardPins } from '../common/CardPin';
+import { MockTestCardGrid } from './MockTestCardGrid';
 import { confirmDialog } from '../common/ConfirmDialog';
 import { QuestionSearchBox, SearchResultCard, questionMatches } from '../common/QuestionSearch';
 import { MockTestFormModal } from './MockTestFormModal';
@@ -19,7 +21,7 @@ const MockSettingChips = ({ test, onChange }) => {
   const off = 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:border-slate-300 hover:text-slate-600';
   const chip = 'h-8 px-2.5 rounded-lg text-[11px] font-extrabold border inline-flex items-center gap-1 transition-all active:scale-[0.97] whitespace-nowrap';
   return (
-    <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Test settings">
+    <div className="relative flex items-center gap-1.5 flex-wrap" role="group" aria-label="Test settings">
       <button
         type="button"
         aria-pressed={!!test.allowRetest}
@@ -47,7 +49,7 @@ const MockSettingChips = ({ test, onChange }) => {
       >
         <ListOrdered className="w-3.5 h-3.5" /> Shuffle A
       </button>
-      <div className="relative">
+      <div>
         <button
           type="button"
           aria-expanded={negOpen}
@@ -60,9 +62,9 @@ const MockSettingChips = ({ test, onChange }) => {
         {negOpen && (
           <>
             <div className="fixed inset-0 z-30" onClick={() => setNegOpen(false)} aria-hidden="true" />
-            <div className="absolute right-0 sm:left-0 sm:right-auto bottom-full mb-1.5 z-40 w-60 p-3 rounded-2xl bg-white dark:bg-surface-darkCard border border-slate-200 dark:border-slate-700 shadow-xl space-y-2">
+            <div className="absolute left-0 bottom-full mb-1.5 z-40 w-60 max-w-full p-2 rounded-2xl bg-white dark:bg-surface-darkCard border border-slate-200 dark:border-slate-700 shadow-xl space-y-2">
               <p className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">Minus marks for each wrong answer</p>
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(2rem,1fr))] gap-1">
                 {NEGATIVE_PRESETS.map((v) => (
                   <button
                     key={v}
@@ -94,6 +96,7 @@ const MockSettingChips = ({ test, onChange }) => {
 };
 
 export const AdminMockTests = ({ onOpenQuestions, onOpenResults }) => {
+  const pins = useCardPins('mock');
   const { mockTests, mockAttempts, createMockTest, updateMockTest, deleteMockTest, showToast, curriculumSubjects } = useApp();
   const batchName = (id) => (curriculumSubjects || []).find((s) => s.id === id)?.name || 'Deleted batch';
   const [formOpen, setFormOpen] = useState(false);
@@ -321,40 +324,27 @@ export const AdminMockTests = ({ onOpenQuestions, onOpenResults }) => {
         </div>
       )}
 
-      {!questionSearch.trim() && days.map(({ day, tests }) => (
-        <section key={day} className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm sm:text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-              <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 text-[#087F8C] dark:text-teal-300" />
-              Day {day}
-              <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-[#E8F3F4] dark:bg-slate-800 text-[#087F8C] dark:text-teal-300 font-bold">
-                {tests.length} test{tests.length === 1 ? '' : 's'}
-              </span>
-            </h2>
-            <button type="button" onClick={() => openCreate(day)} className="text-xs font-bold text-[#087F8C] dark:text-teal-300 hover:underline flex items-center gap-1">
-              <Plus className="w-3.5 h-3.5" /> Add to Day {day}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4">
-            {tests.map((test) => {
+      {!questionSearch.trim() && days.length > 0 && (
+        <MockTestCardGrid days={days} pinnedIds={pins.ids} onAdd={openCreate} className="grid grid-cols-1 md:grid-cols-3 gap-3 xl:gap-4">
+            {(test, pinned) => {
               const qCount = (test.questions || []).length;
               const attempts = attemptsByTest.get(test.id) || 0;
               return (
                 <article
                   key={test.id}
-                  className={`relative overflow-hidden rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border shadow-subtle hover:shadow-lg hover:shadow-teal-900/5 transition-shadow flex flex-col ${
+                  className={`admin-mock-card min-w-0 relative overflow-hidden rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border shadow-subtle hover:shadow-lg hover:shadow-teal-900/5 transition-shadow flex flex-col ${
                     test.enabled ? 'border-[#087F8C]/30 dark:border-teal-800/60' : 'border-slate-200 dark:border-slate-800'
                   }`}
                 >
                   {/* Status stripe: teal when students can see it */}
                   <div className={`h-1 w-full ${test.enabled ? 'bg-gradient-to-r from-[#0C6D7C] to-[#14B8A6]' : 'bg-slate-200 dark:bg-slate-700'}`} aria-hidden="true" />
 
-                  <div className="p-4 sm:p-5 space-y-4 flex-1 flex flex-col">
+                  <div className="p-3 sm:p-4 xl:p-5 space-y-4 flex-1 flex flex-col">
                     {/* Header */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 flex-[1_1_8rem] break-words">
                         <div className="flex items-center gap-1.5 flex-wrap">
+                          {pinned && <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Day {test.day || 1}</span>}
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
                               test.enabled
@@ -395,6 +385,7 @@ export const AdminMockTests = ({ onOpenQuestions, onOpenResults }) => {
                         </p>
                       </div>
                       <div className="flex gap-0.5 shrink-0">
+                        <CardPin pins={pins} id={test.id} label={test.title} />
                         <button
                           type="button"
                           onClick={() => {
@@ -420,7 +411,7 @@ export const AdminMockTests = ({ onOpenQuestions, onOpenResults }) => {
                     </div>
 
                     {/* At a glance */}
-                    <dl className="grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-slate-800 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
+                    <dl className="mock-test-stats grid grid-cols-3 divide-x divide-slate-200/80 dark:divide-slate-800 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
                       {[
                         { label: qCount === 1 ? 'Question' : 'Questions', value: qCount, Icon: ListChecks },
                         { label: 'Duration', value: formatDuration(test.durationMinutes), Icon: Clock },
@@ -437,7 +428,7 @@ export const AdminMockTests = ({ onOpenQuestions, onOpenResults }) => {
                     </dl>
 
                     {/* Visible switch + one-tap settings */}
-                    <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+                    <div className="mock-test-settings rounded-xl border border-slate-200/80 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
                       <div className="px-3 py-2.5">
                         <Toggle
                           checked={!!test.enabled}
@@ -452,7 +443,7 @@ export const AdminMockTests = ({ onOpenQuestions, onOpenResults }) => {
                     </div>
 
                     {/* Actions */}
-                    <div className="mt-auto flex gap-2">
+                    <div className="mt-auto grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-2">
                       <button type="button" onClick={() => onOpenQuestions(test.id)} className={`${primaryBtn} flex-1`}>
                         <ListChecks className="w-4 h-4" /> Questions
                       </button>
@@ -463,10 +454,9 @@ export const AdminMockTests = ({ onOpenQuestions, onOpenResults }) => {
                   </div>
                 </article>
               );
-            })}
-          </div>
-        </section>
-      ))}
+            }}
+        </MockTestCardGrid>
+      )}
 
       <MockTestFormModal
         open={formOpen}

@@ -1,11 +1,9 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { CategoryFilter, categoryOptions, getTypeMeta, matchesCategory } from './NoticeCategories';
+import { NotificationDetailModal, isLongNotice, noticePreview } from './NotificationDetailModal';
 import {
   Bell,
-  Megaphone,
-  Radio,
-  AlertCircle,
-  AlertTriangle,
   Pin,
   Search,
   ChevronRight,
@@ -23,20 +21,29 @@ export const StudentNoticeBoard = () => {
     setActiveView
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState('All');
+  const [filterType, setFilterType] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState('list');
+  const [viewMode, setViewMode] = useState('grid');
+  const [openNotifId, setOpenNotifId] = useState(null); // notice shown in full in the popup
+
+  // Clicking a notice marks it read and opens it in full
+  const openNotice = (notif) => {
+    if (!notif.read) markNotificationRead(notif.id);
+    setOpenNotifId(notif.id);
+  };
 
   const studentNotifs = useMemo(() => {
     return getFilteredNotificationsForUser(currentUser, 'student');
   }, [getFilteredNotificationsForUser, currentUser]);
 
+  const options = useMemo(() => categoryOptions(studentNotifs), [studentNotifs]);
+  const activeTab = options.includes(filterType) ? filterType : 'All';
   const unreadCount = studentNotifs.filter((n) => !n.read).length;
 
   const filteredList = useMemo(() => {
     return studentNotifs
       .filter((n) => {
-        if (activeTab !== 'All' && n.type !== activeTab) return false;
+        if (!matchesCategory(n.type, activeTab)) return false;
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
           return (
@@ -53,50 +60,6 @@ export const StudentNoticeBoard = () => {
         return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
       });
   }, [studentNotifs, activeTab, searchQuery]);
-
-  const getTypeMeta = (type) => {
-    switch (type) {
-      case 'exam_alert':
-        return {
-          label: 'Exam',
-          icon: Radio,
-          badgeBg:
-            'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border-cyan-300 dark:border-cyan-800',
-          accent: 'border-l-4 border-l-cyan-500'
-        };
-      case 'urgent':
-        return {
-          label: 'Urgent',
-          icon: AlertTriangle,
-          badgeBg:
-            'bg-red-50 dark:bg-red-950/60 text-red-800 dark:text-red-200 border-red-300 dark:border-red-800',
-          accent: 'border-l-4 border-l-red-500'
-        };
-      case 'important':
-        return {
-          label: 'Important',
-          icon: AlertCircle,
-          badgeBg:
-            'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-800',
-          accent: 'border-l-4 border-l-amber-500'
-        };
-      default:
-        return {
-          label: 'Notice',
-          icon: Megaphone,
-          badgeBg:
-            'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-800',
-          accent: 'border-l-4 border-l-[#087F8C]'
-        };
-    }
-  };
-
-  const tabs = [
-    { id: 'All', short: 'All', label: `All (${studentNotifs.length})` },
-    { id: 'exam_alert', short: 'Exams', label: 'Exam Alerts' },
-    { id: 'announcement', short: 'Faculty', label: 'Faculty Notices' },
-    { id: 'urgent', short: 'Urgent', label: 'Urgent' }
-  ];
 
   return (
     <div className="space-y-3 sm:space-y-6 animate-in fade-in duration-300 pb-16">
@@ -137,24 +100,7 @@ export const StudentNoticeBoard = () => {
 
       {/* Filters — simple on mobile */}
       <div className="flex flex-col gap-3 sm:gap-3.5 p-3 sm:p-3.5 md:p-4 bg-white dark:bg-slate-900 rounded-2xl border border-[#087F8C]/15 dark:border-slate-800 shadow-premium">
-        {/* All tabs in one row on mobile */}
-        <div className="grid grid-cols-4 gap-1 p-1 sm:p-1.5 rounded-xl bg-[#E8F3F4] dark:bg-slate-800/80 border border-[#087F8C]/15 dark:border-slate-700/60 text-[11px] sm:text-xs font-bold">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[2.5rem] px-2.5 sm:px-3 py-2 rounded-xl transition-all flex items-center justify-center ${
-                activeTab === tab.id
-                  ? 'bg-[#087F8C] text-white shadow-md shadow-[#087F8C]/25'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-[#07242B] hover:bg-white/70 dark:hover:bg-slate-700/50'
-              }`}
-            >
-              <span className="md:hidden truncate">{tab.short}</span>
-              <span className="hidden md:inline truncate whitespace-nowrap">{tab.label}</span>
-            </button>
-          ))}
-        </div>
+        <CategoryFilter options={options} value={activeTab} onChange={setFilterType} />
 
         <div className="flex items-center gap-2.5 sm:gap-3">
           <div className="relative flex-1 md:w-64 md:flex-none">
@@ -204,8 +150,8 @@ export const StudentNoticeBoard = () => {
       <div
         className={
           viewMode === 'grid'
-            ? 'hidden sm:grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5'
-            : 'hidden sm:block space-y-3'
+            ? 'hidden md:grid md:grid-cols-3 gap-4 lg:gap-5'
+            : 'hidden md:block space-y-3'
         }
       >
         {filteredList.length === 0 ? (
@@ -227,10 +173,8 @@ export const StudentNoticeBoard = () => {
               return (
                 <div
                   key={notif.id}
-                  onClick={() => {
-                    if (!notif.read) markNotificationRead(notif.id);
-                  }}
-                  className={`p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border transition-all duration-200 shadow-2xs hover:shadow-lg flex flex-col justify-between hover:-translate-y-0.5 group cursor-pointer ${
+                  onClick={() => openNotice(notif)}
+                  className={`min-w-0 p-4 lg:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border transition-all duration-200 shadow-2xs hover:shadow-lg flex flex-col justify-between hover:-translate-y-0.5 group cursor-pointer ${
                     notif.pinned
                       ? 'border-[#087F8C] ring-2 ring-[#087F8C]/20 shadow-teal-500/5'
                       : 'border-slate-200/90 dark:border-slate-800 hover:border-[#087F8C]/40'
@@ -238,12 +182,12 @@ export const StudentNoticeBoard = () => {
                 >
                   <div>
                     <div className="flex items-start justify-between gap-1.5 mb-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border flex items-center gap-1 ${meta.badgeBg}`}
+                          className={`max-w-full px-2 py-0.5 rounded-full text-[10px] font-extrabold border flex items-center gap-1 ${meta.badgeBg}`}
                         >
-                          <Icon className="w-3 h-3" />
-                          <span>{meta.label}</span>
+                          <Icon className="w-3 h-3 shrink-0" />
+                          <span className="min-w-0 break-words">{meta.label}</span>
                         </span>
                         {notif.pinned && (
                           <span className="px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 text-[10px] font-extrabold flex items-center gap-1 border border-teal-300 dark:border-teal-800">
@@ -263,12 +207,17 @@ export const StudentNoticeBoard = () => {
                     </div>
 
                     <div className="space-y-1.5">
-                      <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white leading-snug line-clamp-2 break-words">
+                      <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white leading-snug break-words line-clamp-2">
                         {notif.title}
                       </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4 break-words">
-                        {notif.message}
+                      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line break-words line-clamp-3">
+                        {noticePreview(notif.message)}
                       </p>
+                      {isLongNotice(notif.message) && (
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#087F8C] dark:text-teal-300">
+                          Read more <ChevronRight className="w-3 h-3" />
+                        </span>
+                      )}
                     </div>
 
                     {notif.actionView && (
@@ -319,9 +268,7 @@ export const StudentNoticeBoard = () => {
             return (
               <div
                 key={notif.id}
-                onClick={() => {
-                  if (!notif.read) markNotificationRead(notif.id);
-                }}
+                onClick={() => openNotice(notif)}
                 className={`p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border transition-all space-y-3 shadow-2xs hover:shadow-md cursor-pointer ${
                   notif.pinned
                     ? 'border-[#087F8C] ring-2 ring-[#087F8C]/20'
@@ -337,10 +284,10 @@ export const StudentNoticeBoard = () => {
                       </span>
                     )}
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border flex items-center gap-1 ${meta.badgeBg}`}
+                      className={`max-w-full px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border flex items-center gap-1 ${meta.badgeBg}`}
                     >
-                      <Icon className="w-3 h-3" />
-                      <span>{meta.label}</span>
+                      <Icon className="w-3 h-3 shrink-0" />
+                      <span className="min-w-0 break-words">{meta.label}</span>
                     </span>
                     {!notif.read && (
                       <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-600 text-[9px] font-extrabold uppercase tracking-wider">
@@ -352,12 +299,17 @@ export const StudentNoticeBoard = () => {
                 </div>
 
                 <div className="space-y-1">
-                  <h3 className="font-extrabold text-base text-slate-900 dark:text-white leading-snug">
+                  <h3 className="font-extrabold text-base text-slate-900 dark:text-white leading-snug break-words line-clamp-2">
                     {notif.title}
                   </h3>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                    {notif.message}
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line break-words line-clamp-2">
+                    {noticePreview(notif.message)}
                   </p>
+                  {isLongNotice(notif.message) && (
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#087F8C] dark:text-teal-300">
+                          Read more <ChevronRight className="w-3 h-3" />
+                        </span>
+                      )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-xs">
@@ -403,7 +355,7 @@ export const StudentNoticeBoard = () => {
       </div>
 
       {/* ===== MOBILE — 1 card per row ===== */}
-      <div className="sm:hidden grid grid-cols-1 gap-3">
+      <div className="grid grid-cols-1 gap-3 md:hidden">
         {filteredList.length === 0 ? (
           <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 space-y-2">
             <Bell className="w-8 h-8 text-slate-300 mx-auto" />
@@ -419,10 +371,7 @@ export const StudentNoticeBoard = () => {
               <button
                 key={notif.id}
                 type="button"
-                onClick={() => {
-                  if (!notif.read) markNotificationRead(notif.id);
-                  if (notif.actionView) setActiveView(notif.actionView);
-                }}
+                onClick={() => openNotice(notif)}
                 className={`w-full h-full text-left p-3 rounded-2xl bg-white dark:bg-slate-900 border transition-all shadow-subtle active:scale-[0.99] flex flex-col gap-2 ${
                   notif.pinned
                     ? 'border-[#087F8C]/50'
@@ -450,17 +399,22 @@ export const StudentNoticeBoard = () => {
                   </div>
                 </div>
 
-                <span className="text-[9px] font-extrabold uppercase tracking-wide text-[#087F8C] dark:text-teal-300 truncate">
+                <span className="text-[9px] font-extrabold break-words text-[#087F8C] dark:text-teal-300">
                   {meta.label}
                 </span>
 
-                <h3 className="font-extrabold text-[12px] text-slate-900 dark:text-white leading-snug line-clamp-2">
+                <h3 className="font-extrabold text-sm text-slate-900 dark:text-white leading-snug break-words line-clamp-2">
                   {notif.title}
                 </h3>
 
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2 flex-1">
-                  {notif.message}
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line break-words line-clamp-3">
+                  {noticePreview(notif.message)}
                 </p>
+                {isLongNotice(notif.message) && (
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#087F8C] dark:text-teal-300">
+                    Read more <ChevronRight className="w-3 h-3" />
+                  </span>
+                )}
 
                 {notif.actionLabel && (
                   <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#087F8C] dark:text-teal-300">
@@ -473,6 +427,16 @@ export const StudentNoticeBoard = () => {
           })
         )}
       </div>
+
+      <NotificationDetailModal
+        notif={studentNotifs.find((n) => n.id === openNotifId) || null}
+        onClose={() => setOpenNotifId(null)}
+        onAction={() => {
+          const n = studentNotifs.find((x) => x.id === openNotifId);
+          setOpenNotifId(null);
+          if (n?.actionView) setActiveView(n.actionView);
+        }}
+      />
     </div>
   );
 };

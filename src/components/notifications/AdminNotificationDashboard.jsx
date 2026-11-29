@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { CustomDropdown } from '../common/CustomDropdown';
+import { CategoryField, CategoryFilter, categoryOptions, getTypeMeta, matchesCategory, resolveCategory } from './NoticeCategories';
+import { NotificationDetailModal, isLongNotice, noticePreview } from './NotificationDetailModal';
+import { confirmDialog } from '../common/ConfirmDialog';
 import {
   Bell,
   Megaphone,
-  Radio,
-  AlertCircle,
-  AlertTriangle,
+  Pencil,
   CheckCircle2,
   Users,
   Search,
@@ -32,6 +33,7 @@ export const AdminNotificationDashboard = () => {
   const {
     notifications,
     createAnnouncement,
+    updateAnnouncementCategory,
     deleteAnnouncement,
     togglePinAnnouncement,
     students,
@@ -41,15 +43,38 @@ export const AdminNotificationDashboard = () => {
   } = useApp();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedType, setSelectedType] = useState('All'); // 'All', 'announcement', 'exam_alert', 'urgent', 'important'
+  const [filterType, setFilterType] = useState('All');
+  const options = useMemo(() => categoryOptions(notifications), [notifications]);
+  const selectedType = options.includes(filterType) ? filterType : 'All';
+  const [editingCategory, setEditingCategory] = useState(null);
   const [selectedAudience, setSelectedAudience] = useState('All'); // 'All', 'all', 'batch', 'students'
   const [viewMode, setViewMode] = useState('grid'); // 'grid' (4 in a row) | 'list'
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [openNotifId, setOpenNotifId] = useState(null); // notice shown in full in the popup
+
+  // Who a notice was sent to, e.g. "All students (21)"
+  const audienceLabel = (notif) => {
+    if (notif.targetAudience === 'batch') return `Batch ${notif.targetBatch || '2022-2026'} (${notif.targetSemester || 'S6'})`;
+    if (notif.targetAudience === 'students') return `${notif.targetStudentIds?.length || 0} Specific Students`;
+    return `All Students (${(students || []).length})`;
+  };
+
+  const askDelete = async (notif) => {
+    const ok = await confirmDialog({
+      title: 'Delete this announcement?',
+      message: notif.title,
+      confirmLabel: 'Delete',
+      tone: 'danger'
+    });
+    if (!ok) return;
+    if (openNotifId === notif.id) setOpenNotifId(null);
+    deleteAnnouncement(notif.id);
+  };
 
   // Form state for creating a new announcement
   const [formTitle, setFormTitle] = useState('');
   const [formMessage, setFormMessage] = useState('');
-  const [formType, setFormType] = useState('announcement');
+  const [formCategory, setFormCategory] = useState('');
   const [formPriority, setFormPriority] = useState('normal');
   const [formTargetAudience, setFormTargetAudience] = useState('all'); // 'all', 'batch', 'students'
   const [formBatch, setFormBatch] = useState('2022-2026');
@@ -63,7 +88,7 @@ export const AdminNotificationDashboard = () => {
   const filteredNotifications = useMemo(() => {
     return notifications.filter((n) => {
       // Type Filter
-      if (selectedType !== 'All' && n.type !== selectedType) return false;
+      if (!matchesCategory(n.type, selectedType)) return false;
 
       // Audience Filter
       if (selectedAudience !== 'All' && n.targetAudience !== selectedAudience) return false;
@@ -89,6 +114,11 @@ export const AdminNotificationDashboard = () => {
   // Handle Form Submission
   const handlePublish = (e) => {
     e.preventDefault();
+    const type = resolveCategory(formCategory, options);
+    if (!type) {
+      showToast('Enter a notification category', 'warning');
+      return;
+    }
 
     if (!formTitle.trim()) {
       showToast('Please enter an announcement title', 'warning');
@@ -113,7 +143,7 @@ export const AdminNotificationDashboard = () => {
     createAnnouncement({
       title: formTitle.trim(),
       message: formMessage.trim(),
-      type: formType,
+      type,
       priority: formPriority,
       targetAudience: formTargetAudience,
       targetBatch: formTargetAudience === 'batch' ? formBatch : 'All',
@@ -127,7 +157,7 @@ export const AdminNotificationDashboard = () => {
     // Reset Form & Close
     setFormTitle('');
     setFormMessage('');
-    setFormType('announcement');
+    setFormCategory('');
     setFormPriority('normal');
     setFormTargetAudience('all');
     setFormSelectedStudentIds([]);
@@ -165,47 +195,6 @@ export const AdminNotificationDashboard = () => {
     setFormSelectedStudentIds([]);
   };
 
-  // Type metadata helper
-  const getTypeMeta = (type) => {
-    switch (type) {
-      case 'exam_alert':
-        return {
-          label: 'Exam Alert',
-          icon: Radio,
-          badgeBg: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border-cyan-300 dark:border-cyan-800',
-          accent: 'border-l-4 border-l-cyan-500'
-        };
-      case 'urgent':
-        return {
-          label: 'Urgent Alert',
-          icon: AlertTriangle,
-          badgeBg: 'bg-red-50 dark:bg-red-950/60 text-red-800 dark:text-red-200 border-red-300 dark:border-red-800',
-          accent: 'border-l-4 border-l-red-500'
-        };
-      case 'important':
-        return {
-          label: 'Important Notice',
-          icon: AlertCircle,
-          badgeBg: 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-300 dark:border-amber-800',
-          accent: 'border-l-4 border-l-amber-500'
-        };
-      case 'system':
-        return {
-          label: 'System Notification',
-          icon: CheckCircle2,
-          badgeBg: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-800',
-          accent: 'border-l-4 border-l-emerald-500'
-        };
-      default:
-        return {
-          label: 'Announcement',
-          icon: Megaphone,
-          badgeBg: 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border-teal-300 dark:border-teal-800',
-          accent: 'border-l-4 border-l-[#087F8C]'
-        };
-    }
-  };
-
   return (
     <div className="relative space-y-4 sm:space-y-6 animate-in fade-in duration-300 pb-28 sm:pb-16">
       {/* Compact hero */}
@@ -230,29 +219,7 @@ export const AdminNotificationDashboard = () => {
 
       {/* Filters */}
       <div className="flex flex-col gap-3 sm:gap-3.5 p-3 sm:p-3.5 md:p-4 bg-white dark:bg-slate-900 rounded-2xl border border-[#087F8C]/15 dark:border-slate-800 shadow-premium">
-        {/* All tabs in one row on mobile */}
-        <div className="grid grid-cols-4 gap-1 p-1 sm:p-1.5 rounded-xl bg-[#E8F3F4] dark:bg-slate-800/80 border border-[#087F8C]/15 dark:border-slate-700/60 text-[11px] sm:text-xs font-bold">
-          {[
-            { id: 'All', short: 'All', label: 'All Notices' },
-            { id: 'announcement', short: 'Notice', label: 'Announcements' },
-            { id: 'exam_alert', short: 'Exams', label: 'Exam Alerts' },
-            { id: 'urgent', short: 'Urgent', label: 'Urgent' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSelectedType(tab.id)}
-              className={`min-h-[2.5rem] px-2.5 sm:px-3 py-2 rounded-xl transition-all flex items-center justify-center whitespace-nowrap ${
-                selectedType === tab.id
-                  ? 'bg-[#087F8C] text-white shadow-md shadow-[#087F8C]/25'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-[#07242B] hover:bg-white/70 dark:hover:bg-slate-700/50'
-              }`}
-            >
-              <span className="md:hidden truncate">{tab.short}</span>
-              <span className="hidden md:inline truncate">{tab.label}</span>
-            </button>
-          ))}
-        </div>
+        <CategoryFilter options={options} value={selectedType} onChange={setFilterType} />
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
           <div className="relative flex-1 min-w-0">
@@ -298,21 +265,24 @@ export const AdminNotificationDashboard = () => {
             const meta = getTypeMeta(notif.type);
             const Icon = meta.icon;
 
-            // Target Audience Display
-            let audienceBadge = 'All Students (21)';
-            if (notif.targetAudience === 'batch') {
-              audienceBadge = `Batch ${notif.targetBatch || '2022-2026'} (${notif.targetSemester || 'S6'})`;
-            } else if (notif.targetAudience === 'students') {
-              const count = notif.targetStudentIds?.length || 0;
-              audienceBadge = `${count} Specific Students`;
-            }
+            const audienceBadge = audienceLabel(notif);
 
             // Always card grid on mobile/desktop (list toggle removed)
             {
               return (
                 <div
                   key={notif.id}
-                  className={`p-3 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border transition-all duration-200 shadow-subtle hover:shadow-md flex flex-col justify-between group ${
+                  onClick={() => setOpenNotifId(notif.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                      e.preventDefault();
+                      setOpenNotifId(notif.id);
+                    }
+                  }}
+                  aria-label={`Open notice: ${notif.title}`}
+                  className={`min-w-0 cursor-pointer p-3 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border transition-all duration-200 shadow-subtle hover:shadow-md flex flex-col justify-between group ${
                     notif.pinned
                       ? 'border-[#087F8C] ring-2 ring-[#087F8C]/20'
                       : 'border-slate-200/90 dark:border-slate-800 hover:border-[#087F8C]/40'
@@ -321,12 +291,12 @@ export const AdminNotificationDashboard = () => {
                   {/* Top: Badges and Actions */}
                   <div>
                     <div className="flex items-start justify-between gap-2 mb-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border flex items-center gap-1 ${meta.badgeBg}`}
+                          className={`max-w-full px-2 py-0.5 rounded-full text-[10px] font-extrabold border flex items-center gap-1 ${meta.badgeBg}`}
                         >
                           <Icon className="w-3 h-3" />
-                          <span>{meta.label}</span>
+                          <span className="break-words min-w-0">{meta.label}</span>
                         </span>
 
                         {notif.pinned && (
@@ -338,7 +308,12 @@ export const AdminNotificationDashboard = () => {
                       </div>
 
                       {/* Action buttons */}
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button type="button" onClick={() => setEditingCategory({ id: notif.id, label: meta.label })}
+                          title="Edit category" aria-label={`Edit category for ${notif.title}`}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-300">
+                          <Pencil className="size-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => togglePinAnnouncement(notif.id)}
@@ -354,7 +329,7 @@ export const AdminNotificationDashboard = () => {
 
                         <button
                           type="button"
-                          onClick={() => deleteAnnouncement(notif.id)}
+                          onClick={() => askDelete(notif)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                           title="Delete Announcement"
                         >
@@ -362,6 +337,21 @@ export const AdminNotificationDashboard = () => {
                         </button>
                       </div>
                     </div>
+                    {editingCategory?.id === notif.id && (
+                      <form className="mb-3 space-y-2" onClick={(e) => e.stopPropagation()} onSubmit={(e) => {
+                        e.preventDefault();
+                        const type = resolveCategory(editingCategory.label, options);
+                        if (!type) return showToast('Enter a notification category', 'warning');
+                        updateAnnouncementCategory(notif.id, type);
+                        setEditingCategory(null);
+                      }}>
+                        <CategoryField value={editingCategory.label} onChange={(label) => setEditingCategory({ id: notif.id, label })} options={options} />
+                        <div className="flex gap-2 text-xs font-bold">
+                          <button type="submit" className="rounded-lg bg-[#087F8C] px-3 py-2 text-white">Save category</button>
+                          <button type="button" onClick={() => setEditingCategory(null)} className="rounded-lg px-3 py-2 text-slate-600 dark:text-slate-300">Cancel</button>
+                        </div>
+                      </form>
+                    )}
 
                     {/* Audience badge */}
                     <div className="mb-2">
@@ -375,9 +365,14 @@ export const AdminNotificationDashboard = () => {
                       <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white leading-snug line-clamp-2 break-words">
                         {notif.title}
                       </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4 break-words">
-                        {notif.message}
+                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 whitespace-pre-line break-words">
+                        {noticePreview(notif.message)}
                       </p>
+                      {isLongNotice(notif.message) && (
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#087F8C] dark:text-teal-300">
+                          Read more <ChevronRight className="w-3 h-3" />
+                        </span>
+                      )}
                     </div>
 
                     {/* Action link if configured */}
@@ -385,7 +380,10 @@ export const AdminNotificationDashboard = () => {
                       <div className="mt-3">
                         <button
                           type="button"
-                          onClick={() => setActiveView(notif.actionView)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveView(notif.actionView);
+                          }}
                           className="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-[#087F8C] dark:text-teal-300 border border-teal-200/80 dark:border-teal-800 font-bold text-[11px] flex items-center gap-1 hover:bg-teal-100 transition-colors"
                         >
                           <span>{notif.actionLabel || 'View Details'}</span>
@@ -429,6 +427,45 @@ export const AdminNotificationDashboard = () => {
           })
         )}
       </div>
+
+      {/* The whole notice, opened by clicking a card */}
+      {(() => {
+        const open = notifications.find((n) => n.id === openNotifId);
+        if (!open) return null;
+        return (
+          <NotificationDetailModal
+            notif={open}
+            audience={audienceLabel(open)}
+            onClose={() => setOpenNotifId(null)}
+            onAction={() => {
+              setOpenNotifId(null);
+              setActiveView(open.actionView);
+            }}
+            actions={
+              <>
+                <button
+                  type="button"
+                  onClick={() => togglePinAnnouncement(open.id)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border ${
+                    open.pinned
+                      ? 'bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Pin className="w-3.5 h-3.5" /> {open.pinned ? 'Unpin' : 'Pin'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => askDelete(open)}
+                  className="px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border border-red-200 dark:border-red-900/60 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                </button>
+              </>
+            }
+          />
+        );
+      })()}
 
       {/* FAB — Create Announcement */}
       {!isCreateModalOpen && (
@@ -490,37 +527,7 @@ export const AdminNotificationDashboard = () => {
                 />
               </div>
 
-              {/* Category / Type Selector */}
-              <div className="space-y-1.5">
-                <label className="font-bold text-slate-700 dark:text-slate-200">
-                  Category / Notification Type
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { id: 'announcement', label: 'Announcement', icon: Megaphone, color: 'text-teal-600' },
-                    { id: 'exam_alert', label: 'Exam Alert', icon: Radio, color: 'text-cyan-600' },
-                    { id: 'important', label: 'Important Notice', icon: AlertCircle, color: 'text-amber-600' },
-                    { id: 'urgent', label: 'Urgent Alert', icon: AlertTriangle, color: 'text-red-500' }
-                  ].map((t) => {
-                    const Icon = t.icon;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setFormType(t.id)}
-                        className={`p-2.5 rounded-xl border flex items-center gap-2 text-left transition-all ${
-                          formType === t.id
-                            ? 'bg-[#087F8C] text-white border-[#087F8C] shadow-xs'
-                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
-                        }`}
-                      >
-                        <Icon className={`w-3.5 h-3.5 ${formType === t.id ? 'text-white' : t.color}`} />
-                        <span className="font-bold text-[11px] truncate">{t.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <CategoryField value={formCategory} onChange={setFormCategory} options={options} />
 
               {/* Target Audience Selector */}
               <div className="space-y-2 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700">

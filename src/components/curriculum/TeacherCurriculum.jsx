@@ -5,6 +5,8 @@ const COVER_MAX_BYTES = 1024 * 1024; // subject cover images: 1 MB at most
 import { useApp } from '../../context/AppContext';
 import { takeOpenRequest, OPEN_CURRICULUM } from '../../utils/openRequest';
 import { PageHeader } from '../common/PageHeader';
+import { CardPin, useCardPins } from '../common/CardPin';
+import { ReorderGrid } from '../common/ReorderGrid';
 import { confirmDialog } from '../common/ConfirmDialog';
 import {
   BookOpen,
@@ -73,6 +75,7 @@ import {
 } from '../../utils/subscriptionUtils';
 
 export const TeacherCurriculum = () => {
+  const pins = useCardPins('subject');
   const {
     curriculumSubjects,
     curriculumAttempts,
@@ -149,6 +152,8 @@ export const TeacherCurriculum = () => {
     accessUntil: null,
     description: '',
     color: '#2563EB',
+    // Questions the student answers when they subscribe: [{ id, question, required }]
+    enrollQuestions: [],
     thumbnail: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=600'
   });
 
@@ -245,6 +250,7 @@ export const TeacherCurriculum = () => {
       accessUntil: null,
       description: '',
       color: '#2563EB',
+      enrollQuestions: [],
       thumbnail: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=600'
     });
     setSubjectModalOpen(true);
@@ -278,10 +284,29 @@ export const TeacherCurriculum = () => {
       accessUntil: sub.accessUntil || null,
       description: sub.description || '',
       color: sub.color || '#2563EB',
+      enrollQuestions: Array.isArray(sub.enrollQuestions) ? sub.enrollQuestions : [],
       thumbnail: sub.thumbnail || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=600'
     });
     setSubjectModalOpen(true);
   };
+
+  // Questions asked to students when they subscribe to this subject
+  const MAX_ENROLL_QUESTIONS = 5;
+  const setEnrollQuestion = (id, fields) =>
+    setNewSubject((prev) => ({
+      ...prev,
+      enrollQuestions: (prev.enrollQuestions || []).map((q) => (q.id === id ? { ...q, ...fields } : q))
+    }));
+  const addEnrollQuestion = () =>
+    setNewSubject((prev) => ({
+      ...prev,
+      enrollQuestions: [
+        ...(prev.enrollQuestions || []),
+        { id: `eq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, question: '', required: true }
+      ].slice(0, MAX_ENROLL_QUESTIONS)
+    }));
+  const removeEnrollQuestion = (id) =>
+    setNewSubject((prev) => ({ ...prev, enrollQuestions: (prev.enrollQuestions || []).filter((q) => q.id !== id) }));
 
   const handleImageFileUpload = (e) => {
     const file = e.target.files?.[0];
@@ -319,7 +344,11 @@ export const TeacherCurriculum = () => {
       return;
     }
     // A fixed end date only applies to paid subjects
-    const subjectData = { ...newSubject, accessUntil: isPaid ? newSubject.accessUntil || null : null };
+    // Questions for subscribing students: empty ones are dropped
+    const enrollQuestions = (newSubject.enrollQuestions || [])
+      .map((q) => ({ ...q, question: String(q.question || '').trim().slice(0, 300) }))
+      .filter((q) => q.question);
+    const subjectData = { ...newSubject, enrollQuestions, accessUntil: isPaid ? newSubject.accessUntil || null : null };
     if (editingSubjectId) {
       updateSubject(editingSubjectId, subjectData);
       showToast(`Subject "${newSubject.name}" updated`, 'success');
@@ -337,6 +366,7 @@ export const TeacherCurriculum = () => {
       accessUntil: null,
       description: '',
       color: '#2563EB',
+      enrollQuestions: [],
       thumbnail: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=600'
     });
   };
@@ -1924,7 +1954,7 @@ export const TeacherCurriculum = () => {
       (sub.code || '').toLowerCase().includes(q) ||
       (sub.category || '').toLowerCase().includes(q)
     );
-  });
+  }).sort((a, b) => Number(pins.ids.has(b.id)) - Number(pins.ids.has(a.id)));
 
   return (
     <div className="relative space-y-4 sm:space-y-6 animate-in fade-in duration-200 pb-28 sm:pb-24">
@@ -1996,7 +2026,7 @@ export const TeacherCurriculum = () => {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <ReorderGrid className="grid grid-cols-2 lg:grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
           {filteredSubjectsList.map((sub, sIdx) => {
             const totalModules = sub.modules?.length || 0;
             const totalVideos = (sub.modules || []).reduce(
@@ -2031,7 +2061,7 @@ export const TeacherCurriculum = () => {
 
                     <div className="absolute top-1.5 left-1.5 right-1.5 sm:top-2.5 sm:left-2.5 sm:right-2.5 flex items-center justify-between gap-1">
                       <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold uppercase tracking-wider bg-white/95 text-slate-800 shadow-2xs truncate max-w-[55%]">
-                        {sub.code || `C0${sIdx + 1}`}
+                        {sub.code || `C0${curriculumSubjects.indexOf(sub) + 1}`}
                       </span>
                       <span
                         className={`px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-black text-white shadow-2xs shrink-0 ${
@@ -2086,7 +2116,8 @@ export const TeacherCurriculum = () => {
 
                 {/* Card Footer Actions */}
                 <div className="p-2 sm:p-3.5 pt-0 flex items-center justify-between gap-1 border-t border-slate-100 dark:border-slate-800/60 pt-2">
-                  <div className="flex items-center">
+                  <div className="flex items-center flex-wrap">
+                    <CardPin pins={pins} id={sub.id} label={sub.name} />
                     <button
                       type="button"
                       onClick={() => handleOpenEditSubject(sub)}
@@ -2121,7 +2152,7 @@ export const TeacherCurriculum = () => {
               </div>
             );
           })}
-        </div>
+        </ReorderGrid>
       )}
 
       {/* Floating Action Button — Add Subject */}
@@ -2350,6 +2381,77 @@ export const TeacherCurriculum = () => {
                       )}
                     </p>
                   </div>
+                )}
+              </div>
+
+              {/* Questions for students who subscribe */}
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-surface-darkCard md:bg-slate-50/80 md:dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5 shadow-subtle md:shadow-none">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                      <HelpCircle className="w-3.5 h-3.5 text-[#087F8C]" />
+                      <span>Questions for Students</span>
+                      <span className="font-medium text-slate-400">(optional)</span>
+                    </p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {Number(newSubject.price) > 0
+                        ? 'Students answer these when they subscribe. You see the answers with their payment request.'
+                        : 'Asked when a student subscribes. This subject is free, so set a fee for students to see them.'}
+                    </p>
+                  </div>
+                  {(newSubject.enrollQuestions || []).length > 0 && (
+                    <span className="text-[10px] font-bold text-slate-400 shrink-0">
+                      {(newSubject.enrollQuestions || []).length}/{MAX_ENROLL_QUESTIONS}
+                    </span>
+                  )}
+                </div>
+
+                {(newSubject.enrollQuestions || []).map((q, i) => (
+                  <div key={q.id} className="flex items-start gap-2">
+                    <span className="mt-2 w-5 h-5 rounded-md bg-[#E6F4F6] dark:bg-[#0E353E] text-[#0C4E5B] dark:text-cyan-300 text-[10px] font-black flex items-center justify-center shrink-0">
+                      {i + 1}
+                    </span>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <input
+                        type="text"
+                        value={q.question}
+                        maxLength={300}
+                        onChange={(e) => setEnrollQuestion(q.id, { question: e.target.value })}
+                        placeholder={i === 0 ? 'e.g. Which ITI / college are you studying in?' : 'Type your question'}
+                        aria-label={`Question ${i + 1} for students`}
+                        className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087F8C]/20"
+                      />
+                      <label className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-500 dark:text-slate-400 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={q.required !== false}
+                          onChange={(e) => setEnrollQuestion(q.id, { required: e.target.checked })}
+                          className="w-3 h-3 accent-[#087F8C]"
+                        />
+                        Answer required
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeEnrollQuestion(q.id)}
+                      className="mt-1 p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 shrink-0"
+                      title="Remove question"
+                      aria-label={`Remove question ${i + 1}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+
+                {(newSubject.enrollQuestions || []).length < MAX_ENROLL_QUESTIONS && (
+                  <button
+                    type="button"
+                    onClick={addEnrollQuestion}
+                    className="w-full py-2 rounded-xl border border-dashed border-[#087F8C]/50 dark:border-teal-600 text-[#087F8C] dark:text-teal-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:bg-teal-50 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    {(newSubject.enrollQuestions || []).length ? 'Add another question' : 'Add a question'}
+                  </button>
                 )}
               </div>
 

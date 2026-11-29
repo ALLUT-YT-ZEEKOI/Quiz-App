@@ -13,12 +13,15 @@ import {
   Shuffle,
   ListOrdered,
   Timer,
-  MinusCircle
+  MinusCircle,
+  Eye,
+  EyeOff,
+  ChevronDown
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { confirmDialog } from '../common/ConfirmDialog';
 import { Highlight, questionMatches } from '../common/QuestionSearch';
-import { groupQuestionsBySection, sectionDays, dayQuizSettings, dayLabelOf } from '../../utils/curriculumSections';
+import { groupQuestionsBySection, sectionDays, dayQuizSettings, dayLabelOf, isSectionQaHidden, isDayHidden } from '../../utils/curriculumSections';
 import { CurriculumSection } from './CurriculumSection';
 
 const levelTone = (color) =>
@@ -269,6 +272,40 @@ const DayNameChip = ({ day, label, onRename }) => {
   );
 };
 
+/**
+ * Eye switch: can students see these questions? Green "Visible" / grey "Hidden".
+ * lockedBy: the day's section is hidden, so the day is hidden whatever its own switch says.
+ */
+const VisibilityToggle = ({ visible, onChange, name, lockedBy }) => {
+  const locked = !!lockedBy;
+  const on = visible && !locked;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      disabled={locked}
+      onClick={() => onChange(!visible)}
+      aria-label={`${name}: ${on ? 'visible to students' : 'hidden from students'}`}
+      title={
+        locked
+          ? `Hidden because ${lockedBy} is hidden — show the section first`
+          : on
+          ? `Students can see ${name} — tap to hide it`
+          : `Students can't see ${name} — tap to show it`
+      }
+      className={`h-7 px-2 rounded-lg text-[10px] sm:text-[11px] font-extrabold border inline-flex items-center gap-1 transition-all active:scale-[0.97] shrink-0 disabled:cursor-not-allowed disabled:opacity-60 ${
+        on
+          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+          : 'bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-300/70'
+      }`}
+    >
+      {on ? <Eye className="w-3.5 h-3.5 shrink-0" /> : <EyeOff className="w-3.5 h-3.5 shrink-0" />}
+      <span className="whitespace-nowrap">{on ? 'Visible' : 'Hidden'}</span>
+    </button>
+  );
+};
+
 const QuizSettingChips = ({ settings, onChange }) => {
   const off =
     'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500 hover:border-slate-300 hover:text-slate-600';
@@ -349,12 +386,24 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
     addSectionDay,
     removeSectionDay,
     renameSectionDay,
+    setQaVisibility,
     updateDayQuizSettings,
     updateModule
   } = useApp();
 
   const { groups, unsorted } = groupQuestionsBySection(module);
   const searching = search.trim().length > 0;
+  // Days start closed: only their header row shows until the admin opens them (all open while searching)
+  const [openDays, setOpenDays] = React.useState(() => new Set());
+  const dayKeyOf = (sectionId, day) => `${sectionId}:${day}`;
+  const isDayOpen = (sectionId, day) => searching || openDays.has(dayKeyOf(sectionId, day));
+  const setDayOpen = (sectionId, day, open) =>
+    setOpenDays((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(dayKeyOf(sectionId, day));
+      else next.delete(dayKeyOf(sectionId, day));
+      return next;
+    });
   const show = (q) =>
     (levelFilter === 'All' || matchesDifficulty(q.difficulty, levelFilter)) && questionMatches(q, search);
 
@@ -487,13 +536,17 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
       {groups.map((g) => {
         if (searching && !g.days.some((d) => d.questions.some(show))) return null;
         const sectionTotal = g.days.reduce((n, d) => n + d.questions.length, 0);
+        const sectionHidden = isSectionQaHidden(module, g.section.id);
+        const hiddenDayCount = g.days.filter((d) => isDayHidden(module, g.section.id, d.day)).length;
         return (
           <CurriculumSection
             key={g.section.id}
             className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/30 overflow-hidden"
             headerClassName="bg-white dark:bg-surface-darkCard"
             title={g.section.title}
-            summary={`${g.days.length} ${g.days.length === 1 ? 'day' : 'days'} • ${sectionTotal} ${sectionTotal === 1 ? 'question' : 'questions'}`}
+            summary={`${g.days.length} ${g.days.length === 1 ? 'day' : 'days'} • ${sectionTotal} ${sectionTotal === 1 ? 'question' : 'questions'}${
+              sectionHidden ? ' • Hidden from students' : hiddenDayCount ? ` • ${hiddenDayCount} ${hiddenDayCount === 1 ? 'day' : 'days'} hidden` : ''
+            }`}
             defaultOpen={searching}
             badge={
               <span aria-hidden="true" className="w-9 h-9 rounded-xl bg-[#087F8C] text-white flex flex-col items-center justify-center leading-none shrink-0">
@@ -503,6 +556,11 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
             }
             actions={
               <div className="flex items-center gap-1 shrink-0">
+                <VisibilityToggle
+                  visible={!sectionHidden}
+                  name={g.section.title}
+                  onChange={(v) => setQaVisibility(subject.id, module.id, g.section.id, null, v)}
+                />
                 <button
                   type="button"
                   onClick={() => addSectionDay(subject.id, module.id, g.section.id)}
@@ -525,7 +583,7 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
             }
           >
 
-            <div className="p-3 sm:p-4 space-y-4">
+            <div className="p-2.5 sm:p-4 space-y-2.5">
               {g.days.map(({ day, questions }) => {
                 const shown = questions.filter(show);
                 if (searching && shown.length === 0) return null;
@@ -534,14 +592,61 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                 const setDay = (fields) =>
                   updateDayQuizSettings(subject.id, module.id, g.section.id, day, fields);
                 const dayName = dayLabelOf(module, g.section.id, day);
+                const dayHidden = isDayHidden(module, g.section.id, day);
+                const dayOpen = isDayOpen(g.section.id, day);
                 return (
-                  <div key={day} className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <div
+                    key={day}
+                    className={`rounded-xl border bg-white dark:bg-surface-darkCard transition-colors ${
+                      dayOpen
+                        ? 'border-[#087F8C]/40 dark:border-teal-800 shadow-xs'
+                        : 'border-slate-200 dark:border-slate-800 hover:border-[#087F8C]/40'
+                    }`}
+                  >
+                    <div
+                      className={`flex items-center justify-between gap-2 flex-wrap p-2 sm:p-2.5 ${!searching ? 'cursor-pointer' : ''} ${
+                        dayOpen ? 'border-b border-slate-100 dark:border-slate-800' : ''
+                      }`}
+                      // A click on the row's empty space opens / closes the day too
+                      onClick={(e) => {
+                        if (!searching && e.target === e.currentTarget) setDayOpen(g.section.id, day, !dayOpen);
+                      }}
+                    >
+                      <div
+                        className="flex items-center gap-2 flex-wrap min-w-0"
+                        onClick={(e) => {
+                          if (!searching && e.target === e.currentTarget) setDayOpen(g.section.id, day, !dayOpen);
+                        }}
+                      >
+                        {!searching && (
+                          <button
+                            type="button"
+                            onClick={() => setDayOpen(g.section.id, day, !dayOpen)}
+                            aria-expanded={dayOpen}
+                            aria-label={`${dayOpen ? 'Close' : 'Open'} ${dayName}`}
+                            title={dayOpen ? `Close ${dayName}` : `Open ${dayName} to see its questions`}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                              dayOpen
+                                ? 'bg-[#087F8C] text-white'
+                                : 'bg-[#E6F4F6] dark:bg-[#0E353E] text-[#087F8C] dark:text-cyan-300 hover:bg-[#d4eef1]'
+                            }`}
+                          >
+                            <ChevronDown
+                              strokeWidth={2.75}
+                              className={`w-4 h-4 transition-transform motion-reduce:transition-none ${dayOpen ? '' : '-rotate-90'}`}
+                            />
+                          </button>
+                        )}
                         <DayNameChip
                           day={day}
                           label={dayName}
                           onRename={(name) => renameSectionDay(subject.id, module.id, g.section.id, day, name)}
+                        />
+                        <VisibilityToggle
+                          visible={!dayHidden}
+                          name={dayName}
+                          lockedBy={sectionHidden ? g.section.title : null}
+                          onChange={(v) => setQaVisibility(subject.id, module.id, g.section.id, day, v)}
                         />
                         {counts.length === 0 ? (
                           <span className="text-[11px] text-slate-400">No questions yet</span>
@@ -554,17 +659,23 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                         )}
                         <QuizSettingChips settings={settings} onChange={setDay} />
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 ml-auto">
                         <button
                           type="button"
-                          onClick={() => onBulk({ sectionId: g.section.id, day })}
+                          onClick={() => {
+                            setDayOpen(g.section.id, day, true);
+                            onBulk({ sectionId: g.section.id, day });
+                          }}
                           className={`${smallBtn} bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50`}
                         >
                           <FileText className="w-3.5 h-3.5 text-emerald-500" /> Bulk
                         </button>
                         <button
                           type="button"
-                          onClick={() => onAdd({ sectionId: g.section.id, day })}
+                          onClick={() => {
+                            setDayOpen(g.section.id, day, true);
+                            onAdd({ sectionId: g.section.id, day });
+                          }}
                           className={`${smallBtn} bg-[#087F8C] hover:bg-[#0C4E5B] border-[#087F8C] text-white`}
                         >
                           <Plus className="w-3.5 h-3.5" /> Question
@@ -592,10 +703,35 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                             <X className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        {!searching && (
+                          <button
+                            type="button"
+                            onClick={() => setDayOpen(g.section.id, day, !dayOpen)}
+                            aria-expanded={dayOpen}
+                            aria-label={`${dayOpen ? 'Hide' : 'View'} ${dayName} questions`}
+                            className={`h-8 pl-3 pr-2 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+                              dayOpen
+                                ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70'
+                                : 'bg-[#E6F4F6] dark:bg-[#0E353E] border-[#087F8C]/40 text-[#0C4E5B] dark:text-cyan-300 hover:bg-[#d4eef1]'
+                            }`}
+                          >
+                            <span className="whitespace-nowrap">
+                              {dayOpen ? 'Hide' : 'View'}
+                              <span className="hidden sm:inline"> questions</span>
+                              <span className="ml-1 px-1.5 py-px rounded-md bg-white/80 dark:bg-slate-900/60 text-[10px]">{questions.length}</span>
+                            </span>
+                            <ChevronDown
+                              strokeWidth={2.5}
+                              className={`w-4 h-4 transition-transform motion-reduce:transition-none ${dayOpen ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+                        )}
                       </div>
                     </div>
+                    {dayOpen && (
+                    <div className="p-2.5 sm:p-3 bg-slate-50/60 dark:bg-slate-900/30 rounded-b-xl">
                     {shown.length > 0 ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 ${dayHidden || sectionHidden ? 'opacity-60' : ''}`}>
                         {shown.map((q, i) => (
                           <QuestionCard key={q.id} q={q} number={i + 1} movable current={`${g.section.id}|${day}`} />
                         ))}
@@ -610,6 +746,8 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                       >
                         + Add the first question for {dayName}
                       </button>
+                    )}
+                    </div>
                     )}
                   </div>
                 );

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   FileText,
@@ -10,6 +10,8 @@ import {
   ExternalLink,
   Eye,
   NotebookText,
+  ArrowRight,
+  CalendarDays,
   Presentation,
   FileSpreadsheet,
   LoaderCircle,
@@ -17,6 +19,9 @@ import {
   Trash2,
   X,
   Plus,
+  Minus,
+  Maximize,
+  Minimize,
   HardDrive,
   FolderOpen,
   CheckCircle2,
@@ -26,6 +31,9 @@ import {
 } from 'lucide-react';
 import { getNoteFile, formatFileSize } from '../../utils/notesStorage';
 import { parseDriveLink, DRIVE_KINDS } from '../../utils/driveLinks';
+
+const PdfNoteReader = lazy(() => import('./PdfNoteReader'));
+const readerButton = 'inline-flex h-10 min-w-10 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-teal-600 disabled:opacity-35 dark:text-slate-200 dark:hover:bg-slate-800';
 
 // =========================================================================
 // Helpers
@@ -118,17 +126,55 @@ const useNoteFileUrl = (note) => {
 // Notes list (shared by teacher + student)
 // =========================================================================
 
-export const NotesList = ({ notes, onOpen, onDelete, onEdit, emptyState }) => {
+export const NotesList = ({ notes, onOpen, onDelete, onEdit, emptyState, studentView = false }) => {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   if (!notes || notes.length === 0) return emptyState || null;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+    <div className={studentView ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3 sm:gap-4' : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3'}>
       {notes.map((note) => {
         const { label, Icon, tone } = getNoteKind(note);
         const linkUrl = note.type === 'link' ? safeHttpUrl(note.url) : null;
         const drive = note.type === 'link' ? parseDriveLink(note.url) : null;
+        const external = note.type === 'link' && !drive;
+        const actionLabel = drive?.kind === 'folder' ? 'Open Folder' : external ? 'Open Link' :
+          drive || note.type === 'text' ? 'Read Notes' : 'View';
+        const ActionIcon = external ? ExternalLink : studentView ? ArrowRight : Eye;
+        const actionClass = studentView
+          ? 'inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-xs font-bold text-[#0C4E5B] dark:text-cyan-300 bg-[#E6F4F6] dark:bg-[#0E353E] after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none'
+          : 'px-3 py-1.5 rounded-lg bg-[#E6F4F6] hover:bg-[#d8eef1] dark:bg-[#0E353E] dark:hover:bg-[#12424d] text-[#0C4E5B] dark:text-cyan-300 text-xs font-bold flex items-center gap-1.5 transition-colors';
+        const Action = external ? 'a' : 'button';
+        const action = external && !linkUrl ? <span className="text-xs text-slate-500 dark:text-slate-400">Invalid link</span> : (
+          <Action {...(external ? { href: linkUrl, target: '_blank', rel: 'noopener noreferrer' } : { type: 'button', onClick: () => onOpen(note) })}
+            aria-label={`${actionLabel} · ${note.title}`} className={actionClass}>
+            <ActionIcon aria-hidden="true" className={`size-4 ${studentView ? 'order-last' : ''}`} />
+            {actionLabel}
+          </Action>
+        );
+        if (studentView) {
+          const date = formatDate(note.createdAt);
+          const detail = note.type === 'file' ? formatFileSize(note.fileSize)
+            : external && linkUrl ? new URL(linkUrl).hostname.replace(/^www\./, '') : null;
+          const summary = note.description || (note.type === 'text' ? note.content : '');
+          return (
+            <article key={note.id} className="relative isolate flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-subtle transition-colors hover:border-teal-400 focus-within:ring-2 focus-within:ring-teal-600 dark:border-slate-700 dark:bg-surface-darkCard">
+              <div className={`flex items-center gap-2.5 px-4 py-3 ${tone}`}>
+                <Icon aria-hidden="true" className="size-5 shrink-0" />
+                <span className="text-xs font-bold">{label}</span>
+                {detail && <span className="ml-auto truncate text-xs">{detail}</span>}
+              </div>
+              <div className="flex-1 px-4 pt-3.5 pb-3">
+                <h4 className="break-words text-base font-extrabold leading-snug text-slate-900 dark:text-white">{note.title}</h4>
+                {summary && <p className="mt-1.5 line-clamp-2 break-words text-sm leading-relaxed text-slate-600 dark:text-slate-300">{summary}</p>}
+              </div>
+              <div className="mx-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-slate-100 py-2.5 dark:border-slate-700">
+                {date && <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400"><CalendarDays aria-hidden="true" className="size-3.5" />{date}</span>}
+                {action}
+              </div>
+            </article>
+          );
+        }
         const meta = [
           note.type === 'file' ? formatFileSize(note.fileSize) : null,
           drive ? 'Google Drive' : note.type === 'link' && linkUrl ? new URL(linkUrl).hostname.replace(/^www\./, '') : null,
@@ -192,39 +238,7 @@ export const NotesList = ({ notes, onOpen, onDelete, onEdit, emptyState }) => {
                 </div>
               ) : (
                 <>
-                  {drive ? (
-                    <button
-                      type="button"
-                      onClick={() => onOpen(note)}
-                      className="px-3 py-1.5 rounded-lg bg-[#E6F4F6] hover:bg-[#d8eef1] dark:bg-[#0E353E] dark:hover:bg-[#12424d] text-[#0C4E5B] dark:text-cyan-300 text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>{drive.kind === 'folder' ? 'Open Folder' : 'Read Notes'}</span>
-                    </button>
-                  ) : note.type === 'link' ? (
-                    linkUrl ? (
-                      <a
-                        href={linkUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-[#E6F4F6] hover:bg-[#d8eef1] dark:bg-[#0E353E] dark:hover:bg-[#12424d] text-[#0C4E5B] dark:text-cyan-300 text-xs font-bold flex items-center gap-1.5 transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Open Link</span>
-                      </a>
-                    ) : (
-                      <span className="text-[11px] text-slate-400">Invalid link</span>
-                    )
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onOpen(note)}
-                      className="px-3 py-1.5 rounded-lg bg-[#E6F4F6] hover:bg-[#d8eef1] dark:bg-[#0E353E] dark:hover:bg-[#12424d] text-[#0C4E5B] dark:text-cyan-300 text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>{note.type === 'text' ? 'Read Notes' : 'View'}</span>
-                    </button>
-                  )}
+                  {action}
 
                   {onEdit && (
                     <button
@@ -264,37 +278,68 @@ export const NotesList = ({ notes, onOpen, onDelete, onEdit, emptyState }) => {
 
 export const NotePreviewModal = ({ note, onClose, studentView = false }) => {
   const { url, loading, error } = useNoteFileUrl(note);
-  const [isTouch] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
-  );
+  const overlayRef = useRef(null);
+  const [zoom, setZoom] = useState(100);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const fullscreen = nativeFullscreen || expanded;
+
+  const toggleFullscreen = async () => {
+    if (document.fullscreenElement === overlayRef.current) {
+      await document.exitFullscreen();
+    } else if (expanded) {
+      setExpanded(false);
+    } else {
+      try {
+        if (overlayRef.current.requestFullscreen) await overlayRef.current.requestFullscreen();
+        else setExpanded(true);
+      } catch {
+        setExpanded(true);
+      }
+    }
+  };
 
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const syncFullscreen = () => setNativeFullscreen(!!document.fullscreenElement && document.fullscreenElement === overlayRef.current);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (document.fullscreenElement) return;
+      if (expanded) setExpanded(false);
+      else onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [expanded, onClose]);
 
   if (!note) return null;
   const { label, Icon, tone } = getNoteKind(note);
   const drive = note.type === 'link' ? parseDriveLink(note.url) : null;
   const restrictDrivePreview = studentView && drive && drive.kind !== 'folder';
-  // Mobile browsers generally can't render PDFs inside an iframe, so offer Open/Download there
-  const showPdfInline = note.type === 'file' && isPdf(note) && !isTouch;
+  const showPdfInline = note.type === 'file' && isPdf(note);
+  const zoomable = showPdfInline || (drive && drive.kind !== 'folder');
   const showImageInline = note.type === 'file' && isImage(note);
 
   // Portal to <body>: the page's animated wrappers use transforms, which would otherwise
   // trap this fixed overlay inside the content area instead of covering the screen.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-navy-950/80 backdrop-blur-sm animate-in fade-in duration-150"
+      ref={overlayRef}
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-navy-950/80 backdrop-blur-sm animate-in fade-in duration-150 ${fullscreen ? '' : 'p-3 sm:p-4'}`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={note.title}
     >
       <div
-        className={`w-full max-w-4xl bg-white dark:bg-surface-darkCard rounded-3xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col ${
-          drive ? 'h-[92vh] max-h-full supports-[height:100dvh]:h-[92dvh]' : 'max-h-[92vh] animate-in zoom-in-95'
+        className={`w-full bg-white dark:bg-surface-darkCard overflow-hidden shadow-2xl flex flex-col ${
+          fullscreen ? 'h-full' : 'max-w-4xl rounded-3xl border border-slate-200 dark:border-slate-800'
+        } ${
+          !fullscreen && (drive || showPdfInline) ? 'h-[92vh] max-h-full supports-[height:100dvh]:h-[92dvh]' : !fullscreen ? 'max-h-[92vh]' : ''
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -319,6 +364,10 @@ export const NotePreviewModal = ({ note, onClose, studentView = false }) => {
               <span>Download</span>
             </a>
           )}
+          <button type="button" onClick={toggleFullscreen} className={readerButton}
+            aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}>
+            {fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}
+          </button>
           <button
             onClick={onClose}
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -328,26 +377,39 @@ export const NotePreviewModal = ({ note, onClose, studentView = false }) => {
           </button>
         </div>
 
+        {zoomable && (
+          <div role="group" aria-label="Document zoom" className="flex shrink-0 items-center justify-center gap-1 border-b border-slate-200 py-1 dark:border-slate-800">
+            <button type="button" className={readerButton} aria-label="Zoom out" title="Zoom out" disabled={zoom <= 50} onClick={() => setZoom((n) => Math.max(50, n - 25))}><Minus className="size-4" /></button>
+            <button type="button" className={`${readerButton} px-2 text-sm font-semibold tabular-nums`} aria-label={`Zoom ${zoom}%. Reset to 100%`} title="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</button>
+            <button type="button" className={readerButton} aria-label="Zoom in" title="Zoom in" disabled={zoom >= 250} onClick={() => setZoom((n) => Math.min(250, n + 25))}><Plus className="size-4" /></button>
+          </div>
+        )}
         {/* Body */}
-        <div className={`flex-1 min-h-0 bg-slate-50 dark:bg-slate-950/40 ${drive ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}>
+        <div className={`flex-1 min-h-0 bg-slate-50 dark:bg-slate-950/40 ${drive || showPdfInline ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'}`}>
           {drive ? (
             <>
               {note.description && (
                 <p className="max-h-[25%] shrink-0 overflow-y-auto break-words px-4 py-2 text-xs text-slate-500 dark:text-slate-400">{note.description}</p>
               )}
-              <div className="relative min-h-0 flex-1">
-                <iframe
-                  src={drive.previewUrl}
-                  title={note.title}
-                  className="block h-full w-full border-0 bg-white"
-                  allow="autoplay"
-                  sandbox={restrictDrivePreview ? 'allow-scripts allow-same-origin' : undefined}
-                  referrerPolicy="no-referrer-when-downgrade"
-                />
-                {/* Drive renders the pop-out control inside its cross-origin file preview. */}
-                {restrictDrivePreview && drive.kind === 'file' && (
-                  <div className="absolute right-0 top-0 z-10 size-16 bg-[#202124]" aria-hidden="true" />
-                )}
+              <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+                <div className="relative mx-auto h-full overflow-hidden" style={{ width: `${zoom}%` }}>
+                  <div className="absolute left-0 top-0 origin-top-left" style={{
+                    width: `${10000 / zoom}%`, height: `${10000 / zoom}%`, transform: `scale(${zoom / 100})`
+                  }}>
+                    <iframe
+                      src={drive.previewUrl}
+                      title={note.title}
+                      className="block h-full w-full border-0 bg-white"
+                      allow="autoplay"
+                      sandbox={restrictDrivePreview ? 'allow-scripts allow-same-origin' : undefined}
+                      referrerPolicy="no-referrer-when-downgrade"
+                    />
+                    {/* Scale the cover together with Drive's pop-out control. */}
+                    {restrictDrivePreview && drive.kind === 'file' && (
+                      <div className="absolute right-0 top-0 z-10 size-16 bg-[#202124]" aria-hidden="true" />
+                    )}
+                  </div>
+                </div>
               </div>
               {!studentView && (
                 <p className="shrink-0 px-4 py-2 text-[11px] text-slate-400 border-t border-slate-200 dark:border-slate-800">
@@ -375,7 +437,9 @@ export const NotePreviewModal = ({ note, onClose, studentView = false }) => {
               <p className="text-sm font-bold text-slate-700 dark:text-slate-300">{error}</p>
             </div>
           ) : showPdfInline ? (
-            <iframe src={url} title={note.title} className="w-full h-[75vh] border-0 bg-white" />
+            url && <Suspense fallback={<p role="status" className="p-4 text-center text-sm text-slate-500">Opening PDF…</p>}>
+              <PdfNoteReader key={url} url={url} title={note.title} zoom={zoom} />
+            </Suspense>
           ) : showImageInline ? (
             <div className="p-3 sm:p-4 flex justify-center">
               <img src={url} alt={note.title} className="max-w-full max-h-[75vh] rounded-xl object-contain shadow-sm" />
@@ -388,21 +452,10 @@ export const NotePreviewModal = ({ note, onClose, studentView = false }) => {
               <div>
                 <p className="text-sm font-bold text-slate-800 dark:text-slate-200 break-all">{note.fileName}</p>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  {isPdf(note) ? 'Open the PDF to read it.' : 'Download this file to open it on your device.'}
+                  Download this file to open it on your device.
                 </p>
               </div>
               <div className="flex items-center justify-center gap-2 flex-wrap">
-                {isPdf(note) && url && (
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2 rounded-xl bg-[#087F8C] hover:bg-[#0C4E5B] text-white text-xs font-bold inline-flex items-center gap-1.5"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open PDF</span>
-                  </a>
-                )}
                 {url && (
                   <a
                     href={url}

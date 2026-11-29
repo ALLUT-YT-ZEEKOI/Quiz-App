@@ -61,6 +61,7 @@ const SOURCES = {
   retests: ['cohesion_retests', () => []],
   doubts: ['cohesion_doubts', () => INITIAL_DOUBTS],
   pinnedTests: ['cohesion_pinned_tests', () => []],
+  subjectPins: ['cohesion_subject_pins', () => []],
   notifications: ['qsap_notifications', () => INITIAL_NOTIFICATIONS],
   students: ['qsap_students', () => STUDENTS],
   questions: ['qsap_questions', () => QUESTIONS_BANK],

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { categoryLabel, isCustomCategory } from '../notifications/NoticeCategories';
 import {
   Search,
   Bell,
@@ -231,7 +232,7 @@ export const Navbar = ({ onMobileMenuToggle }) => {
                                 <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                               ) : item.type === 'important' ? (
                                 <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                              ) : item.type === 'announcement' ? (
+                              ) : item.type === 'announcement' || isCustomCategory(item.type) ? (
                                 <Megaphone className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
                               ) : (
                                 <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -246,7 +247,8 @@ export const Navbar = ({ onMobileMenuToggle }) => {
                                 <p className="text-slate-600 dark:text-slate-300 text-[11px] mt-0.5 leading-relaxed line-clamp-2">
                                   {item.message}
                                 </p>
-                                <span className="text-[9px] text-slate-400 mt-1 block font-mono">
+                                <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 block break-words">
+                                  {categoryLabel(item.type) && <strong>{categoryLabel(item.type)} · </strong>}
                                   {item.time || 'Recently'}
                                 </span>
                               </div>
@@ -323,7 +325,7 @@ export const Navbar = ({ onMobileMenuToggle }) => {
                               <AlertTriangle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
                             ) : item.type === 'important' ? (
                               <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                            ) : item.type === 'announcement' ? (
+                            ) : item.type === 'announcement' || isCustomCategory(item.type) ? (
                               <Megaphone className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
                             ) : (
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
@@ -338,7 +340,8 @@ export const Navbar = ({ onMobileMenuToggle }) => {
                               <p className="text-slate-600 dark:text-slate-300 text-[11px] mt-0.5 leading-relaxed line-clamp-2">
                                 {item.message}
                               </p>
-                              <span className="text-[9px] text-slate-400 mt-0.5 block font-mono">
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 block break-words">
+                                {categoryLabel(item.type) && <strong>{categoryLabel(item.type)} · </strong>}
                                 {item.time || 'Recently'}
                               </span>
                             </div>

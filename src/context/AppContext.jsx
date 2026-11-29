@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { resolveContactInfo, CONTACT_SETTING_ID, SOCIAL_LINKS } from '../utils/contactInfo';
 import { TEACHERS, STUDENTS, SUBJECTS } from '../data/initialData';
 import { QUESTIONS_BANK } from '../data/questionsData';
 import { INITIAL_QUIZZES, INITIAL_ATTEMPTS, INITIAL_NOTIFICATIONS } from '../data/quizzesData';
@@ -17,7 +18,6 @@ import { hashPassword, verifyPassword } from '../utils/passwordHash';
 import { buildStudentFromRegistration, normalizePhone } from '../utils/studentRegistration';
 import { formatRollNumber, normalizeRollInput, rollSeq } from '../utils/rollNumbers';
 import { buildSavedQuestion, savedIdFor } from '../utils/savedQuestions';
-import { testPinId } from '../../backend/src/services/testPins';
 import { api, backendEnabled, getToken, setToken, clearToken, setUnauthorizedHandler } from '../api/client';
 import { SyncManager } from '../api/syncManager';
 import {
@@ -428,6 +428,8 @@ export const AppProvider = ({ children }) => {
   }, [savedQuestions]);
 
   const [activeExamForAttempt, setActiveExamForAttempt] = useState(null);
+  const [serverAccountId, setServerAccountId] = useState(null);
+  const adminPinOwner = backendEnabled ? serverAccountId : currentUserId;
   const [pinnedTests, setPinnedTests] = useState(() => {
     if (backendEnabled || needsDataReset) return [];
     try {
@@ -439,12 +441,17 @@ export const AppProvider = ({ children }) => {
   });
   useEffect(() => { persistLocal('cohesion_pinned_tests', pinnedTests); }, [pinnedTests]);
 
-  const toggleTestPin = (target) => {
-    const id = testPinId(currentUserId, target);
-    setPinnedTests((prev) => prev.some((p) => p.id === id)
-      ? prev.filter((p) => p.id !== id)
-      : [{ ...target, id, studentId: currentUserId }, ...prev]);
-  };
+  const [subjectPins, setSubjectPins] = useState(() => {
+    if (backendEnabled || needsDataReset) return [];
+    try {
+      const saved = JSON.parse(localStorage.getItem('cohesion_subject_pins') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => { persistLocal('cohesion_subject_pins', subjectPins); }, [subjectPins]);
+
   const [lastExamResult, setLastExamResult] = useState(null);
   const [selectedExamForMonitoring, setSelectedExamForMonitoring] = useState('EXAM-2026-001');
   const [selectedExamForAnalytics, setSelectedExamForAnalytics] = useState('EXAM-2026-006');
@@ -790,6 +797,31 @@ export const AppProvider = ({ children }) => {
     });
   };
 
+  // "Get in touch" details students see on their profile (phone, email, social pages)
+  const contactInfo = resolveContactInfo(appSettings);
+
+  /** Admin: save the contact details shown to students. */
+  const updateContactInfo = (fields) => {
+    const clean = (v, max = 300) => String(v ?? '').trim().slice(0, max);
+    const socials = {};
+    SOCIAL_LINKS.forEach(({ id }) => {
+      const v = clean(fields.socials?.[id]);
+      if (v) socials[id] = v;
+    });
+    const item = {
+      id: CONTACT_SETTING_ID,
+      heading: clean(fields.heading, 60) || 'Get in touch',
+      phone: clean(fields.phone, 40),
+      email: clean(fields.email, 120),
+      website: clean(fields.website),
+      address: clean(fields.address, 500),
+      socials,
+      updatedAt: new Date().toISOString()
+    };
+    setAppSettings((prev) => [item, ...(prev || []).filter((s) => s?.id !== CONTACT_SETTING_ID)]);
+    showToast('Contact details saved. Students see them on their profile.', 'success');
+  };
+
   const createMockTest = (data) => {
     const now = new Date().toISOString();
     const test = {
@@ -1102,7 +1134,8 @@ export const AppProvider = ({ children }) => {
     m.register('retests', setRetests);
     m.register('doubts', setDoubts);
     m.register('savedQuestions', setSavedQuestions);
-    m.register('pinnedTests', setPinnedTests);
+    m.register('pinnedTests', setPinnedTests, { readOnly: true });
+    m.register('subjectPins', setSubjectPins, { readOnly: true }); // pin buttons save directly before reordering
     m.register('notifications', setNotifications);
     m.register('students', setStudents);
     m.register('questions', setQuestions);
@@ -1134,7 +1167,6 @@ export const AppProvider = ({ children }) => {
   useEffect(() => { syncRef.current?.track('retests', retests); }, [retests]);
   useEffect(() => { syncRef.current?.track('doubts', doubts); }, [doubts]);
   useEffect(() => { syncRef.current?.track('savedQuestions', savedQuestions); }, [savedQuestions]);
-  useEffect(() => { syncRef.current?.track('pinnedTests', pinnedTests); }, [pinnedTests]);
   useEffect(() => { syncRef.current?.track('notifications', notifications); }, [notifications]);
   useEffect(() => { syncRef.current?.track('students', students); }, [students]);
   useEffect(() => { syncRef.current?.track('questions', questions); }, [questions]);
@@ -1153,6 +1185,7 @@ export const AppProvider = ({ children }) => {
     setLoadError(null);
     const { user } = await api('/auth/me');
     const data = await api('/sync/bootstrap');
+    setServerAccountId(user.id);
     setCurrentRole(user.role === 'admin' ? 'teacher' : 'student');
     setCurrentUserId(user.role === 'admin' ? user.teacherId || 'T001' : user.studentId);
     m.load(data);
@@ -1591,6 +1624,7 @@ export const AppProvider = ({ children }) => {
       drop('doubts', doubts);
       drop('savedQuestions', savedQuestions);
       drop('pinnedTests', pinnedTests);
+      drop('subjectPins', subjectPins);
       drop('attempts', attempts);
       drop('mockAttempts', mockAttempts);
       setStudentAccounts((prev) => prev.filter((a) => a.id !== accountId));
@@ -1605,6 +1639,7 @@ export const AppProvider = ({ children }) => {
       setDoubts(keep);
       setSavedQuestions(keep);
       setPinnedTests(keep);
+      setSubjectPins(keep);
       setAttempts(keep);
       setMockAttempts(keep);
       setStudentAccounts((prev) => prev.filter((a) => a.id !== accountId));
@@ -1856,6 +1891,37 @@ export const AppProvider = ({ children }) => {
     showToast(clean && clean !== `Day ${dayKey}` ? `Day ${dayKey} renamed to "${clean}"` : `Day ${dayKey} name reset`, 'success');
   };
 
+  /**
+   * Admin shows or hides practice questions from students: a whole section (day = null)
+   * or one day of it. Stored as section.qaHidden / section.hiddenDays["2"].
+   */
+  const setQaVisibility = (subjectId, moduleId, sectionId, day, visible) => {
+    let name = '';
+    mapModule(subjectId, moduleId, (m) => ({
+      ...m,
+      sections: (m.sections || []).map((sec) => {
+        if (sec.id !== sectionId) return sec;
+        if (day == null) {
+          name = sec.title || 'Section';
+          const next = { ...sec };
+          if (visible) delete next.qaHidden;
+          else next.qaHidden = true;
+          return next;
+        }
+        const dayKey = String(Number(day) || 1);
+        name = `${sec.title || 'Section'} · ${String(sec.dayLabels?.[dayKey] || '').trim() || `Day ${dayKey}`}`;
+        const hiddenDays = { ...(sec.hiddenDays || {}) };
+        if (visible) delete hiddenDays[dayKey];
+        else hiddenDays[dayKey] = true;
+        return { ...sec, hiddenDays };
+      })
+    }));
+    showToast(
+      visible ? `${name || 'Questions'} visible to students` : `${name || 'Questions'} hidden from students`,
+      visible ? 'success' : 'info'
+    );
+  };
+
   /** Removes one day of a section: its questions become unsorted, later days move up by one. */
   const removeSectionDay = (subjectId, moduleId, sectionId, day) => {
     mapModule(subjectId, moduleId, (m) => {
@@ -1881,7 +1947,15 @@ export const AppProvider = ({ children }) => {
             if (d === day) return;
             nextLabels[String(d > day ? d - 1 : d)] = oldLabels[k];
           });
-          return { ...sec, days: count - 1, daySettings: nextSettings, dayLabels: nextLabels };
+          // Hidden days move up too
+          const oldHidden = sec.hiddenDays || {};
+          const nextHidden = {};
+          Object.keys(oldHidden).forEach((k) => {
+            const d = Number(k);
+            if (d === day || !oldHidden[k]) return;
+            nextHidden[String(d > day ? d - 1 : d)] = true;
+          });
+          return { ...sec, days: count - 1, daySettings: nextSettings, dayLabels: nextLabels, hiddenDays: nextHidden };
         }),
         questions: (m.questions || []).map((q) => {
           if (q.sectionId !== sectionId) return q;
@@ -2526,6 +2600,34 @@ export const AppProvider = ({ children }) => {
     showToast(wasApproved ? 'Subscription rejected. The student no longer has access.' : 'Subscription request rejected.', 'info');
   };
 
+  const setCardPinned = async (kind, targetId, pinned) => {
+    const subject = kind === 'subject';
+    const collection = subject ? 'subjectPins' : 'pinnedTests';
+    const student = currentRole === 'student';
+    const id = student
+      ? JSON.stringify(subject ? [currentUserId, targetId] : [currentUserId, 'mock', targetId])
+      : JSON.stringify(['admin', adminPinOwner, kind, targetId]);
+    const owner = student ? { studentId: currentUserId } : { adminId: adminPinOwner };
+    const pin = subject ? { id, ...owner, subjectId: targetId } : { id, ...owner, kind: 'mock', testId: targetId };
+    if (backendEnabled) {
+      try {
+        const res = await api(`/sync/${collection}`, {
+          method: 'POST', body: pinned ? { upserts: [pin] } : { deletes: [id] }
+        });
+        if (res.rejected?.length) throw new Error(res.rejected[0].reason);
+        syncRef.current.applyDocs(collection, pinned ? res.saved : [], pinned ? [] : [id]);
+      } catch (err) {
+        showToast(`Could not save your pin. ${err.message}`, 'warning');
+      }
+      return;
+    }
+    const setPins = subject ? setSubjectPins : setPinnedTests;
+    setPins((prev) => {
+      const otherPins = prev.filter((item) => item.id !== id);
+      return pinned ? [...otherPins, pin] : otherPins;
+    });
+  };
+
   const checkEnrollmentStatus = (studentId, subjectId) => {
     const sub = curriculumSubjects.find((s) => s.id === subjectId);
     if (!sub) return 'locked';
@@ -2731,7 +2833,7 @@ export const AppProvider = ({ children }) => {
       id: `NOTIF-${Date.now()}`,
       title: data.title || 'Untitled Faculty Notice',
       message: data.message || '',
-      type: data.type || 'announcement', // 'announcement', 'exam_alert', 'important', 'urgent', 'system'
+      type: data.type || 'announcement',
       priority: data.priority || 'normal', // 'normal', 'high', 'urgent'
       targetAudience: data.targetAudience || 'all', // 'all', 'batch', 'students'
       targetBatch: data.targetBatch || 'All',
@@ -2758,6 +2860,11 @@ export const AppProvider = ({ children }) => {
   const deleteAnnouncement = (id) => {
     setNotifications((prev) => prev.filter((n) => n.id !== id));
     showToast('Announcement removed', 'info');
+  };
+
+  const updateAnnouncementCategory = (id, type) => {
+    setNotifications((prev) => prev.map((notice) => notice.id === id ? { ...notice, type } : notice));
+    showToast('Notification category updated', 'success');
   };
 
   const togglePinAnnouncement = (id) => {
@@ -2895,6 +3002,7 @@ export const AppProvider = ({ children }) => {
         notifications,
         setNotifications,
         createAnnouncement,
+        updateAnnouncementCategory,
         deleteAnnouncement,
         togglePinAnnouncement,
         markNotificationRead,
@@ -2942,6 +3050,9 @@ export const AppProvider = ({ children }) => {
         addSection,
         updateSection,
         renameSectionDay,
+    setQaVisibility,
+    contactInfo,
+    updateContactInfo,
         deleteSection,
         addNote,
         deleteNote,
@@ -2962,6 +3073,10 @@ export const AppProvider = ({ children }) => {
         getGrantDefaultPeriod,
         rejectSubscription,
         checkEnrollmentStatus,
+        subjectPins,
+        pinnedTests,
+        adminPinOwner,
+        setCardPinned,
         getSubjectSubscription,
         studentAccounts,
         registerStudent,
@@ -2980,8 +3095,6 @@ export const AppProvider = ({ children }) => {
         pendingRetestCount,
         doubts,
         savedQuestions,
-        pinnedTests,
-        toggleTestPin,
         isQuestionSaved,
         toggleSaveQuestion,
         removeSavedQuestion,

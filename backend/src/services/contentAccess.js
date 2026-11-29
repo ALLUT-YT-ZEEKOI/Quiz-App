@@ -13,9 +13,19 @@ export const getContentAccess = (config, subjectId, moduleId) => {
   return Object.fromEntries(CONTENT_TYPES.map((t) => [t, (course[t] ?? subject[t]) !== false]));
 };
 
+/**
+ * True when the admin hid this question's section (section.qaHidden) or its day
+ * (section.hiddenDays["2"]) in Questions & Answers. Same rule as src/utils/curriculumSections.js.
+ */
+const isQuestionHidden = (module, q) => {
+  const section = (module?.sections || []).find((s) => s.id === q?.sectionId);
+  if (!section) return false;
+  return !!section.qaHidden || !!section.hiddenDays?.[String(Number(q.day) || 1)];
+};
+
 /** Removes the content a student may not see from a subject. */
 export const applyContentAccess = (subject, config) => {
-  if (!subject || !config || !config[subject.id]) return subject;
+  if (!subject) return subject;
   return {
     ...subject,
     modules: (subject.modules || []).map((m) => {
@@ -24,7 +34,7 @@ export const applyContentAccess = (subject, config) => {
         ...m,
         videos: access.videos ? (m.videos || []).map((v) => (access.notes ? v : { ...v, notes: '' })) : [],
         notes: access.notes ? m.notes || [] : [],
-        questions: access.questions ? m.questions || [] : []
+        questions: access.questions ? (m.questions || []).filter((q) => !isQuestionHidden(m, q)) : []
       };
     })
   };

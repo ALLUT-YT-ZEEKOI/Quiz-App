@@ -7,6 +7,7 @@ import { confirmDialog } from '../common/ConfirmDialog';
 import {
   ShieldCheck,
   Clock,
+  MessageSquareText,
   Phone,
   Search,
   Eye,
@@ -121,7 +122,8 @@ export const AdminSubscriptions = () => {
         (s.studentName || '').toLowerCase().includes(term) ||
         (s.studentPhone || '').toLowerCase().includes(term) ||
         (s.subjectName || '').toLowerCase().includes(term) ||
-        (s.transactionId || '').toLowerCase().includes(term)
+        (s.transactionId || '').toLowerCase().includes(term) ||
+        (s.answers || []).some((a) => String(a?.answer || '').toLowerCase().includes(term))
     );
   };
 
@@ -338,6 +340,23 @@ export const AdminSubscriptions = () => {
                     </div>
                   )}
                 </div>
+
+                {/* The student's answers to the subject's questions */}
+                {(req.answers || []).length > 0 && (
+                  <div className="p-2.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200/70 dark:border-teal-900/50 space-y-1.5">
+                    <p className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#087F8C] dark:text-teal-300 flex items-center gap-1">
+                      <MessageSquareText className="w-3 h-3" /> Student&apos;s answers
+                    </p>
+                    {req.answers.map((a, i) => (
+                      <div key={a.questionId || i} className="min-w-0">
+                        <p className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 break-words">{a.question}</p>
+                        <p className={`text-[11px] sm:text-xs font-bold whitespace-pre-line break-words select-text ${a.answer ? 'text-slate-900 dark:text-white' : 'text-slate-400 italic font-medium'}`}>
+                          {a.answer || 'No answer'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="flex flex-col gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2 min-w-0">

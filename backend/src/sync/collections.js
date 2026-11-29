@@ -34,6 +34,7 @@ export const COLLECTIONS = {
   // App-wide settings set by the admin (e.g. which modules students can use). Students read only.
   settings: { mongo: 'app_settings', key: byId },
   pinnedTests: { mongo: 'pinned_tests', key: byId, own: true, studentDeletable: true },
+  subjectPins: { mongo: 'subject_pins', key: byId, own: true, studentDeletable: true },
   // Questions a student saved to revise later (the admin sees everyone's). Students may un-save their own.
   savedQuestions: { mongo: 'saved_questions', key: byId, own: true, studentDeletable: true }
 };
@@ -169,6 +170,16 @@ export const checkStudentWrite = async (name, user, existing, incoming) => {
   const own = (item) => item?.studentId === me;
 
   switch (name) {
+    case 'subjectPins': {
+      const { id, subjectId } = incoming;
+      if (!own(incoming) || (existing && !own(existing)) || typeof subjectId !== 'string' ||
+          !subjectId || id !== JSON.stringify([me, subjectId])) {
+        return { action: 'reject', reason: 'Invalid subject pin' };
+      }
+      const subject = await collectionOf('curriculum').findOne({ _id: subjectId, _deleted: { $ne: true } }, { projection: { _id: 1 } });
+      if (!subject) return { action: 'reject', reason: 'Subject is no longer available' };
+      return { action: 'accept', item: { id, studentId: me, subjectId } };
+    }
     case 'pinnedTests': {
       const { id, kind, testId, subjectId, moduleId, sectionId } = incoming;
       const validId = (v) => typeof v === 'string' && v.length > 0;
@@ -224,11 +235,24 @@ export const checkStudentWrite = async (name, user, existing, incoming) => {
       if (!own(incoming)) return { action: 'reject', reason: 'Not your request' };
       const subject = await getDb().collection('curriculum_subjects').findOne({ _id: incoming.subjectId, _deleted: { $ne: true } });
       if (!subject) return { action: 'reject', reason: 'Subject not found' };
-      const { startsAt, expiresAt, reviewedAt, ...rest } = incoming;
+      const { startsAt, expiresAt, reviewedAt, answers: sentAnswers, ...rest } = incoming;
+      // Answers to the admin's questions for this subject (only those questions, text kept short)
+      const given = new Map(
+        (Array.isArray(sentAnswers) ? sentAnswers : []).map((a) => [String(a?.questionId || ''), String(a?.answer ?? '').trim().slice(0, 1000)])
+      );
+      const questions = (Array.isArray(subject.enrollQuestions) ? subject.enrollQuestions : []).filter((q) => q?.id && q?.question);
+      const unanswered = questions.find((q) => q.required !== false && !given.get(String(q.id)));
+      if (unanswered) return { action: 'reject', reason: `Please answer: ${String(unanswered.question).slice(0, 120)}` };
+      const answers = questions.map((q) => ({
+        questionId: String(q.id),
+        question: String(q.question).slice(0, 300),
+        answer: given.get(String(q.id)) || ''
+      }));
       return {
         action: 'accept',
         item: {
           ...rest,
+          ...(answers.length ? { answers } : {}),
           subjectName: subject.name,
           amount: Number(subject.price) || 0,
           validityDays: Number(subject.validityDays) || 0,

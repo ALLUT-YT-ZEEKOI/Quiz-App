@@ -1,3 +1,4 @@
+import { isQuestionHiddenFromStudents } from './curriculumSections';
 // Student modules the admin can switch on or off for every student.
 // The admin's choices are stored as one settings item: { id: 'studentModules', modules: { [moduleId]: boolean } }.
 // A module that has never been set counts as enabled, so new modules appear for students by default.
@@ -22,12 +23,6 @@ export const STUDENT_MODULES = [
     label: 'Live Examinations',
     description: 'Scheduled and live exams, exam results and retest requests.',
     views: ['examinations', 'live-exams']
-  },
-  {
-    id: 'pinned-tests',
-    label: 'Pinned Tests',
-    description: 'Shortcuts to practice sections and mock tests saved by the student.',
-    views: ['pinned-tests']
   },
   {
     id: 'saved',
@@ -141,7 +136,8 @@ export const applyContentAccess = (subject, config) => {
           ? (m.videos || []).map((v) => (access.notes ? v : { ...v, notes: '' }))
           : [],
         notes: access.notes ? m.notes || [] : [],
-        questions: access.questions ? m.questions || [] : []
+        // Sections / days the admin switched off in Questions & Answers are left out too
+        questions: access.questions ? (m.questions || []).filter((q) => !isQuestionHiddenFromStudents(m, q)) : []
       };
     })
   };

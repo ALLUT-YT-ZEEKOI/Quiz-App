@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, Award, CalendarDays, Layers, PlayCircle, RotateCcw, CheckCircle2, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { TestPinButton } from '../student/PinnedTests';
 import { groupQuestionsBySection, testKeyOf, dayQuizSettings, testLabelOf, dayLabelOf, isSortedQuestion } from '../../utils/curriculumSections';
 import { QuestionSearchBox, SearchResultCard, questionMatches } from '../common/QuestionSearch';
 
@@ -37,7 +36,7 @@ const ScoreRing = ({ pct }) => {
  * Advanced). Shows each day's last score; when retest is off for that day, a taken day shows its result.
  * onStart(target, level), onViewResults(target) (left out when the admin hides Results)
  */
-export const StudentQuizPicker = ({ subjectId, module, myAttempts = [], onStart, onViewResults }) => {
+export const StudentQuizPicker = ({ module, myAttempts = [], onStart, onViewResults }) => {
   const { difficultyLevels, matchesDifficulty, getDifficultyLabel } = useApp();
   const { groups, unsorted } = groupQuestionsBySection(module);
   // Search the module's practice questions by a word (answers stay hidden until "Show answer")
@@ -249,7 +248,6 @@ export const StudentQuizPicker = ({ subjectId, module, myAttempts = [], onStart,
                   {days.length} {days.length === 1 ? 'day' : 'days'} · {totalQ} {totalQ === 1 ? 'question' : 'questions'}
                 </p>
               </div>
-              <TestPinButton title={g.section.title} target={{ kind: 'practice', subjectId, moduleId: module.id, sectionId: g.section.id }} />
               <div className="shrink-0 text-right">
                 <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
                   <CheckCircle2 className={`w-3.5 h-3.5 ${done === days.length ? 'text-emerald-500' : 'text-slate-300'}`} />
@@ -282,7 +280,6 @@ export const StudentQuizPicker = ({ subjectId, module, myAttempts = [], onStart,
               <Layers className="w-5 h-5" />
             </span>
             <h3 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">More practice</h3>
-            <TestPinButton title="General practice" target={{ kind: 'practice', subjectId, moduleId: module.id, sectionId: '' }} />
           </header>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
             <TestCard badge={<Layers className="w-5 h-5" />} title="General practice" target={{ general: true }} questions={unsorted} />

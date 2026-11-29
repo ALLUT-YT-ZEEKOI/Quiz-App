@@ -69,7 +69,7 @@ export const ModuleNotesBoard = ({ subject, module, editable = false, onAdd, onO
         >
           <div className="p-3 sm:p-4">
             {g.notes.length > 0 ? (
-              <NotesList notes={g.notes} onOpen={onOpen} onDelete={editable ? onDelete : undefined} onEdit={editable ? onEdit : undefined} emptyState={null} />
+              <NotesList notes={g.notes} studentView={!editable} onOpen={onOpen} onDelete={editable ? onDelete : undefined} onEdit={editable ? onEdit : undefined} emptyState={null} />
             ) : (
               <button
                 type="button"
@@ -165,7 +165,7 @@ export const ModuleNotesBoard = ({ subject, module, editable = false, onAdd, onO
                 ))}
               </ul>
             ) : (
-              <NotesList notes={unsorted} onOpen={onOpen} emptyState={null} />
+              <NotesList notes={unsorted} studentView onOpen={onOpen} emptyState={null} />
             )}
           </div>
         </CurriculumSection>
