@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StoredImage } from './StoredImage';
 import { AccessPeriodModal, subscriptionStart } from './AccessPeriodModal';
 import { BulkEndDateModal } from './BulkEndDateModal';
+import { RevenueSummary } from './RevenueSummary';
 import { useApp } from '../../context/AppContext';
 import { confirmDialog } from '../common/ConfirmDialog';
 import {
@@ -156,6 +157,9 @@ export const AdminSubscriptions = () => {
           Review payment screenshots, verify transaction IDs, and unlock subject access.
         </p>
       </div>
+
+      {/* Revenue from subscriptions (follows the subject filter) */}
+      <RevenueSummary subscriptions={scoped} subjects={curriculumSubjects || []} subjectName={subjectName} />
 
       {/* Filters + search */}
       <div className="flex flex-col gap-3 sm:gap-3.5 p-3 sm:p-3.5 md:p-4 bg-white dark:bg-surface-darkCard rounded-2xl border border-[#087F8C]/15 dark:border-slate-800 shadow-premium">
