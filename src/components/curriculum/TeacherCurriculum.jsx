@@ -5,7 +5,6 @@ const COVER_MAX_BYTES = 1024 * 1024; // subject cover images: 1 MB at most
 import { useApp } from '../../context/AppContext';
 import { takeOpenRequest, OPEN_CURRICULUM } from '../../utils/openRequest';
 import { PageHeader } from '../common/PageHeader';
-import { CardPin, useCardPins } from '../common/CardPin';
 import { ReorderGrid } from '../common/ReorderGrid';
 import { confirmDialog } from '../common/ConfirmDialog';
 import {
@@ -42,7 +41,8 @@ import {
   ListVideo,
   NotebookText,
   CalendarDays,
-  ClipboardCheck
+  ClipboardCheck,
+  Pin
 } from 'lucide-react';
 import { CustomDatePicker } from '../common/CustomDatePicker';
 import { BulkQuestionUploadModal } from './BulkQuestionUploadModal';
@@ -52,7 +52,7 @@ import { TestTimerField } from './TestTimerField';
 import { QuestionSearchBox, questionMatches } from '../common/QuestionSearch';
 import { ModuleNotesBoard } from './ModuleNotesBoard';
 import { CurriculumSection } from './CurriculumSection';
-import { sectionDays, testLabelOf } from '../../utils/curriculumSections';
+import { sectionDays, testLabelOf, byStudentPin } from '../../utils/curriculumSections';
 import { EditDifficultyModal } from './EditDifficultyModal';
 import {
   formatEmbedUrl,
@@ -75,9 +75,9 @@ import {
 } from '../../utils/subscriptionUtils';
 
 export const TeacherCurriculum = () => {
-  const pins = useCardPins('subject');
   const {
     curriculumSubjects,
+    setSubjectPinnedForStudents,
     curriculumAttempts,
     updateModule,
     addSubject,
@@ -1954,7 +1954,7 @@ export const TeacherCurriculum = () => {
       (sub.code || '').toLowerCase().includes(q) ||
       (sub.category || '').toLowerCase().includes(q)
     );
-  }).sort((a, b) => Number(pins.ids.has(b.id)) - Number(pins.ids.has(a.id)));
+  }).sort(byStudentPin); // subjects pinned for students first
 
   return (
     <div className="relative space-y-4 sm:space-y-6 animate-in fade-in duration-200 pb-28 sm:pb-24">
@@ -2060,8 +2060,19 @@ export const TeacherCurriculum = () => {
                     <div className="absolute inset-0 bg-gradient-to-t from-[#07191E] via-[#0A262C]/70 to-transparent" />
 
                     <div className="absolute top-1.5 left-1.5 right-1.5 sm:top-2.5 sm:left-2.5 sm:right-2.5 flex items-center justify-between gap-1">
-                      <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold uppercase tracking-wider bg-white/95 text-slate-800 shadow-2xs truncate max-w-[55%]">
-                        {sub.code || `C0${curriculumSubjects.indexOf(sub) + 1}`}
+                      <span className="flex items-center gap-1 min-w-0 max-w-[60%]">
+                        <span className="px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold uppercase tracking-wider bg-white/95 text-slate-800 shadow-2xs truncate">
+                          {sub.code || `C0${curriculumSubjects.indexOf(sub) + 1}`}
+                        </span>
+                        {sub.pinnedForStudents && (
+                          <span
+                            className="p-1 rounded-md bg-amber-400 text-amber-950 shadow-2xs shrink-0"
+                            title="Pinned for students: shows first in their list"
+                          >
+                            <Pin className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current" aria-hidden="true" />
+                            <span className="sr-only">Pinned for students</span>
+                          </span>
+                        )}
                       </span>
                       <span
                         className={`px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-black text-white shadow-2xs shrink-0 ${
@@ -2117,7 +2128,27 @@ export const TeacherCurriculum = () => {
                 {/* Card Footer Actions */}
                 <div className="p-2 sm:p-3.5 pt-0 flex items-center justify-between gap-1 border-t border-slate-100 dark:border-slate-800/60 pt-2">
                   <div className="flex items-center flex-wrap">
-                    <CardPin pins={pins} id={sub.id} label={sub.name} />
+                    <button
+                      type="button"
+                      onClick={() => setSubjectPinnedForStudents(sub.id, !sub.pinnedForStudents)}
+                      aria-pressed={!!sub.pinnedForStudents}
+                      aria-label={sub.pinnedForStudents ? `Unpin ${sub.name} for students` : `Pin ${sub.name} for students`}
+                      title={
+                        sub.pinnedForStudents
+                          ? 'Pinned: students see this subject first. Tap to unpin.'
+                          : 'Pin for students: they see this subject first'
+                      }
+                      className={`inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                        sub.pinnedForStudents
+                          ? 'border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-700'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:border-amber-400 hover:text-amber-600'
+                      }`}
+                    >
+                      <Pin
+                        aria-hidden="true"
+                        className={`size-4 motion-safe:transition-transform motion-safe:duration-200 ${sub.pinnedForStudents ? 'fill-current -rotate-12' : ''}`}
+                      />
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleOpenEditSubject(sub)}

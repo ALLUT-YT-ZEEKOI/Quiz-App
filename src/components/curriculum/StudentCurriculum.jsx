@@ -15,7 +15,8 @@ import {
   dayQuizSettings,
   quizMarks,
   groupQuestionsBySection,
-  groupVideosBySection
+  groupVideosBySection,
+  byStudentPin
 } from '../../utils/curriculumSections';
 import { orderQuestions, orderOptions } from '../../utils/shuffle';
 import { SaveQuestionButton } from '../saved/SaveQuestionButton';
@@ -52,7 +53,8 @@ import {
   ShieldCheck,
   Eye,
   Camera,
-  MinusCircle
+  MinusCircle,
+  Pin
 } from 'lucide-react';
 
 import {
@@ -1924,8 +1926,9 @@ export const StudentCurriculum = () => {
     const subscription = getSubjectSubscription(studentId, sub.id);
     const pinned = pins.ids.has(sub.id);
     const subscribed = subscription && subscription.timing.state !== 'expired';
-    return { sub, enrollment, subscription, priority: pinned ? 0 : subscribed ? 1 : 2 };
-  }).sort((a, b) => a.priority - b.priority);
+    // Pinned by the admin first, then the student's own pins, then their subscriptions
+    return { sub, enrollment, subscription, priority: sub.pinnedForStudents ? 0 : pinned ? 1 : subscribed ? 2 : 3 };
+  }).sort((a, b) => a.priority - b.priority || byStudentPin(a.sub, b.sub));
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -2030,6 +2033,14 @@ export const StudentCurriculum = () => {
                       {sub.code || 'CODE'}
                     </span>
                   </div>
+                  {/* Pinned by the admin */}
+                  {sub.pinnedForStudents && (
+                    <div className="absolute top-7 sm:top-9 left-1.5 sm:left-2.5">
+                      <span className="px-1.5 sm:px-2 py-0.5 rounded text-[8px] sm:text-[10px] font-extrabold uppercase tracking-wider bg-amber-400 text-amber-950 shadow-2xs inline-flex items-center gap-1">
+                        <Pin className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-current" aria-hidden="true" /> Pinned
+                      </span>
+                    </div>
+                  )}
 
                   {/* Top Right: Status Badge */}
                   <div className="absolute top-1.5 sm:top-2.5 right-1.5 sm:right-2.5">

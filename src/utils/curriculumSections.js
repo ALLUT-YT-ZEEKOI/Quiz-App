@@ -229,3 +229,14 @@ export const isQuestionHiddenFromStudents = (module, q) => {
   if (!section) return false; // unsorted questions follow the module's own Q&A access
   return !!section.qaHidden || !!section.hiddenDays?.[String(Number(q.day) || 1)];
 };
+
+/**
+ * Subjects the admin pinned for students come first (newest pin first); the rest keep their order.
+ */
+export const byStudentPin = (a, b) => {
+  const pa = a?.pinnedForStudents ? 1 : 0;
+  const pb = b?.pinnedForStudents ? 1 : 0;
+  if (pa !== pb) return pb - pa;
+  if (pa) return String(b.pinnedForStudentsAt || '').localeCompare(String(a.pinnedForStudentsAt || ''));
+  return 0;
+};

@@ -1697,6 +1697,28 @@ export const AppProvider = ({ children }) => {
     showToast('Subject updated', 'success');
   };
 
+  /**
+   * Admin: pin a subject for every student (it shows first in their subject list), or unpin it.
+   * Stored on the subject: pinnedForStudents + pinnedForStudentsAt (newest pin shows first).
+   */
+  const setSubjectPinnedForStudents = (id, pinned) => {
+    const subject = curriculumSubjects.find((s) => s.id === id);
+    setCurriculumSubjects((prev) =>
+      prev.map((s) => {
+        if (s.id !== id) return s;
+        if (pinned) return { ...s, pinnedForStudents: true, pinnedForStudentsAt: new Date().toISOString() };
+        const { pinnedForStudents: _p, pinnedForStudentsAt: _at, ...rest } = s;
+        return rest;
+      })
+    );
+    showToast(
+      pinned
+        ? `"${subject?.name || 'Subject'}" pinned. Students see it first.`
+        : `"${subject?.name || 'Subject'}" unpinned for students.`,
+      pinned ? 'success' : 'info'
+    );
+  };
+
   const deleteSubject = async (id) => {
     const subject = curriculumSubjects.find((s) => s.id === id);
     if (!subject) return;
@@ -3051,6 +3073,7 @@ export const AppProvider = ({ children }) => {
         updateSection,
         renameSectionDay,
     setQaVisibility,
+    setSubjectPinnedForStudents,
     contactInfo,
     updateContactInfo,
         deleteSection,
