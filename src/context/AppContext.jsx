@@ -1773,6 +1773,45 @@ export const AppProvider = ({ children }) => {
     showToast('Module updated', 'success');
   };
 
+  /**
+   * Admin: move a module to another position (1 = first). The modules in between shift by one,
+   * e.g. Module 9 -> position 1 makes the old 1..8 become 2..9. Students see the same order.
+   */
+  const moveModule = (subjectId, moduleId, toPosition) => {
+    const subject = curriculumSubjects.find((s) => s.id === subjectId);
+    const list = subject?.modules || [];
+    const from = list.findIndex((m) => m.id === moduleId);
+    const to = Math.max(0, Math.min(list.length - 1, Number(toPosition) - 1));
+    if (from < 0 || from === to) return;
+    setCurriculumSubjects((prev) =>
+      prev.map((s) => {
+        if (s.id !== subjectId) return s;
+        const modules = [...(s.modules || [])];
+        const i = modules.findIndex((m) => m.id === moduleId);
+        if (i < 0) return s;
+        const [moved] = modules.splice(i, 1);
+        modules.splice(to, 0, moved);
+        return { ...s, modules };
+      })
+    );
+    showToast(`"${list[from].title}" moved to position ${to + 1}`, 'success');
+  };
+
+  /** Admin: save a whole new module order (list of module ids, first to last). */
+  const reorderModules = (subjectId, orderedIds) => {
+    setCurriculumSubjects((prev) =>
+      prev.map((s) => {
+        if (s.id !== subjectId) return s;
+        const byId = new Map((s.modules || []).map((m) => [m.id, m]));
+        const ordered = orderedIds.map((id) => byId.get(id)).filter(Boolean);
+        // Modules not in the list (e.g. added meanwhile) keep their place at the end
+        const rest = (s.modules || []).filter((m) => !orderedIds.includes(m.id));
+        return { ...s, modules: [...ordered, ...rest] };
+      })
+    );
+    showToast('Module order saved. Students see the new order.', 'success');
+  };
+
   const deleteModule = (subjectId, moduleId) => {
     const module = curriculumSubjects
       .find((s) => s.id === subjectId)
@@ -2622,6 +2661,28 @@ export const AppProvider = ({ children }) => {
     showToast(wasApproved ? 'Subscription rejected. The student no longer has access.' : 'Subscription request rejected.', 'info');
   };
 
+  /**
+   * Admin: delete a subscription for good (e.g. test data). Its payment screenshot is removed too,
+   * the student loses the access it gave, and it no longer counts in revenue.
+   */
+  const deleteSubscription = async (id) => {
+    const sub = subscriptions.find((s) => s.id === id);
+    if (!sub) return false;
+    if (backendEnabled) {
+      try {
+        await api(`/admin/subscriptions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        syncRef.current.applyDocs('subscriptions', [], [id]);
+      } catch (err) {
+        showToast(`Could not delete this subscription. ${err.message}`, 'warning');
+        return false;
+      }
+    } else {
+      setSubscriptions((prev) => prev.filter((s) => s.id !== id));
+    }
+    showToast(`Deleted ${sub.studentName || 'the student'}'s subscription to ${sub.subjectName || 'the subject'}.`, 'success');
+    return true;
+  };
+
   const setCardPinned = async (kind, targetId, pinned) => {
     const subject = kind === 'subject';
     const collection = subject ? 'subjectPins' : 'pinnedTests';
@@ -3074,6 +3135,9 @@ export const AppProvider = ({ children }) => {
         renameSectionDay,
     setQaVisibility,
     setSubjectPinnedForStudents,
+    moveModule,
+    reorderModules,
+    deleteSubscription,
     contactInfo,
     updateContactInfo,
         deleteSection,

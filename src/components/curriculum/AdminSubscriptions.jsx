@@ -21,7 +21,8 @@ import {
   Infinity as InfinityIcon,
   RefreshCw,
   CalendarCog,
-  BookOpen
+  BookOpen,
+  Trash2
 } from 'lucide-react';
 import {
   getSubscriptionTiming,
@@ -44,8 +45,35 @@ export const AdminSubscriptions = () => {
     updateSubscriptionEnd,
     bulkUpdateSubscriptionEnd,
     curriculumSubjects,
+    deleteSubscription,
     showToast
   } = useApp();
+
+  // Delete a subscription (e.g. test data): asks first, then removes it everywhere
+  const [deletingId, setDeletingId] = useState(null);
+  const askDelete = async (req) => {
+    const paid = req.status === 'approved' && !req.grantedByAdmin && Number(req.amount) > 0;
+    const stillActive = req.status === 'approved' && getSubscriptionTiming(req).state !== 'expired';
+    const ok = await confirmDialog({
+      title: `Delete ${req.studentName || 'this student'}'s subscription?`,
+      message: [
+        `${req.subjectName || 'Subject'}${req.amount ? ` · ₹${req.amount}` : ''}. This deletes the request, its payment screenshot and the student's answers for good.`,
+        stillActive ? `${req.studentName || 'The student'} loses access to this subject right away.` : '',
+        paid ? `₹${req.amount} is taken off your revenue.` : ''
+      ]
+        .filter(Boolean)
+        .join(' '),
+      confirmLabel: 'Delete',
+      tone: 'danger'
+    });
+    if (!ok) return;
+    setDeletingId(req.id);
+    try {
+      await deleteSubscription(req.id);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   // Approve-with-dates / change-end-date dialog: { mode: 'approve' | 'edit', req }
   const [periodDialog, setPeriodDialog] = useState(null);
@@ -328,6 +356,17 @@ export const AdminSubscriptions = () => {
                       {req.subjectName}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => askDelete(req)}
+                    disabled={deletingId === req.id}
+                    aria-busy={deletingId === req.id}
+                    aria-label={`Delete ${req.studentName}'s subscription to ${req.subjectName}`}
+                    title="Delete this subscription"
+                    className="-mt-1 -mr-1 p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 transition-colors shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
 
                 <div className="min-w-0 space-y-1">

@@ -484,16 +484,18 @@ export const StudentCurriculum = () => {
           onBack={() => setSelectedModule(null)}
           backLabel="Back to Modules"
           title={currentModule.title}
-          subtitle={`${currentSubject.name} • ${currentModule.duration || '45 mins'}`}
+          subtitle={[currentSubject.name, currentModule.duration].filter(Boolean).join(' • ')}
           badge={
             <>
               <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300 border border-teal-200 dark:border-teal-800">
                 {currentSubject.name}
               </span>
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
-                <Clock className="w-3 h-3 text-slate-400 shrink-0" />
-                <span>{currentModule.duration || '45 mins'}</span>
-              </span>
+              {currentModule.duration && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span>{currentModule.duration}</span>
+                </span>
+              )}
             </>
           }
         />
@@ -1790,11 +1792,15 @@ export const StudentCurriculum = () => {
                       <div className="min-w-0 flex-1">
                         <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                           <span className="whitespace-nowrap">Module {idx + 1}</span>
-                          <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
-                          <span className="inline-flex items-center gap-1 normal-case tracking-normal font-bold whitespace-nowrap">
-                            <Clock className="w-3 h-3" />
-                            {mod.duration || '45 mins'}
-                          </span>
+                          {mod.duration && (
+                            <>
+                              <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />
+                              <span className="inline-flex items-center gap-1 normal-case tracking-normal font-bold whitespace-nowrap">
+                                <Clock className="w-3 h-3" />
+                                {mod.duration}
+                              </span>
+                            </>
+                          )}
                           {oneAttempt && access.questions && (
                             <>
                               <span className="w-1 h-1 rounded-full bg-slate-300 dark:bg-slate-600" />

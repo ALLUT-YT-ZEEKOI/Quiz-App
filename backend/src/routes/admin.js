@@ -21,6 +21,35 @@ adminRouter.delete('/subjects/:id', async (req, res, next) => {
   }
 });
 
+/**
+ * Delete one subscription (e.g. a test payment): its payment screenshot is removed and the
+ * record is cleared down to a deletion marker, so every signed-in device drops it on its next sync.
+ * The student loses the access that subscription gave, and it no longer counts as revenue.
+ */
+adminRouter.delete('/subscriptions/:id', async (req, res, next) => {
+  try {
+    const id = String(req.params.id || '');
+    if (!id) return res.status(404).json({ error: 'Subscription not found' });
+    const db = getDb();
+    const existing = await db.collection('subscriptions').findOne({ _id: id }, { projection: { _id: 1, studentId: 1 } });
+    if (!existing) return res.status(404).json({ error: 'Subscription not found' });
+
+    const bucket = getScreenshotsBucket();
+    if (bucket) {
+      const files = await bucket.find({ filename: id }).toArray();
+      await Promise.all(files.map((f) => bucket.delete(f._id)));
+    }
+    // Keep only the student id, so the student's own device also learns about the deletion
+    await db.collection('subscriptions').replaceOne(
+      { _id: id },
+      { ...(existing.studentId ? { studentId: existing.studentId } : {}), _deleted: true, _updatedAt: new Date() }
+    );
+    res.sendStatus(204);
+  } catch (err) {
+    next(err);
+  }
+});
+
 /** Reset a student's password to a temporary one they must change at next sign-in. */
 adminRouter.post('/students/:accountId/reset-password', async (req, res, next) => {
   try {

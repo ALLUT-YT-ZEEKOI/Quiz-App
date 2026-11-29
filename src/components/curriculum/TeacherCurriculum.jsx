@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { takeOpenRequest, OPEN_CURRICULUM } from '../../utils/openRequest';
 import { PageHeader } from '../common/PageHeader';
 import { ReorderGrid } from '../common/ReorderGrid';
+import { ModuleMoveButton, ModuleReorderList } from './ModuleOrdering';
 import { confirmDialog } from '../common/ConfirmDialog';
 import {
   BookOpen,
@@ -42,7 +43,8 @@ import {
   NotebookText,
   CalendarDays,
   ClipboardCheck,
-  Pin
+  Pin,
+  ArrowUpDown
 } from 'lucide-react';
 import { CustomDatePicker } from '../common/CustomDatePicker';
 import { BulkQuestionUploadModal } from './BulkQuestionUploadModal';
@@ -78,6 +80,8 @@ export const TeacherCurriculum = () => {
   const {
     curriculumSubjects,
     setSubjectPinnedForStudents,
+    moveModule,
+    reorderModules,
     curriculumAttempts,
     updateModule,
     addSubject,
@@ -129,6 +133,8 @@ export const TeacherCurriculum = () => {
   const [editingSubjectId, setEditingSubjectId] = useState(null);
   const [deletingSubjectId, setDeletingSubjectId] = useState(null);
   const [moduleModalOpen, setModuleModalOpen] = useState(false);
+  // "Reorder" mode for a subject's modules: the subject id while the list is open
+  const [reorderingSubjectId, setReorderingSubjectId] = useState(null);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
   const [questionModalOpen, setQuestionModalOpen] = useState(false);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
@@ -161,7 +167,7 @@ export const TeacherCurriculum = () => {
   const [newModule, setNewModule] = useState({
     title: '',
     description: '',
-    duration: '45 mins'
+    duration: '' // optional: left empty, no duration is shown on the module
   });
 
   // New Video form state (sectionId = which Section of the module the video belongs to)
@@ -377,9 +383,9 @@ export const TeacherCurriculum = () => {
       showToast('Module title is required', 'warning');
       return;
     }
-    addModule(currentSubject.id, newModule);
+    addModule(currentSubject.id, { ...newModule, duration: newModule.duration.trim() });
     setModuleModalOpen(false);
-    setNewModule({ title: '', description: '', duration: '45 mins' });
+    setNewModule({ title: '', description: '', duration: '' });
   };
 
   const handleCreateVideo = (e) => {
@@ -539,7 +545,7 @@ export const TeacherCurriculum = () => {
           onBack={() => setSelectedModule(null)}
           backLabel="Back to Modules"
           title={currentModule.title}
-          subtitle={`${currentSubject.code || currentSubject.name} • ${currentModule.duration || '45 mins'}`}
+          subtitle={[currentSubject.code || currentSubject.name, currentModule.duration].filter(Boolean).join(' • ')}
           badge={
             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-[#E6F4F6] text-[#0C4E5B] dark:bg-[#0E353E] dark:text-cyan-300 border border-[#20B8C7]/20">
               {currentSubject.code || currentSubject.name}
@@ -1711,6 +1717,17 @@ export const TeacherCurriculum = () => {
                 Tap a module to manage videos and questions
               </p>
             </div>
+            <div className="flex items-center gap-2 shrink-0">
+            {moduleCount > 1 && reorderingSubjectId !== currentSubject.id && (
+              <button
+                type="button"
+                onClick={() => setReorderingSubjectId(currentSubject.id)}
+                className="shrink-0 px-3 py-2 rounded-xl border border-[#087F8C]/40 bg-white dark:bg-slate-900 text-[#0C4E5B] dark:text-cyan-300 hover:bg-[#E6F4F6] dark:hover:bg-[#0E353E] font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 transition-colors"
+              >
+                <ArrowUpDown className="w-4 h-4" />
+                <span>Reorder</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setModuleModalOpen(true)}
@@ -1719,6 +1736,7 @@ export const TeacherCurriculum = () => {
               <Plus className="w-4 h-4" />
               <span>Add Module</span>
             </button>
+            </div>
           </div>
 
           {moduleCount === 0 ? (
@@ -1745,8 +1763,17 @@ export const TeacherCurriculum = () => {
                 </button>
               </div>
             </div>
+          ) : reorderingSubjectId === currentSubject.id ? (
+            <ModuleReorderList
+              modules={currentSubject.modules}
+              onCancel={() => setReorderingSubjectId(null)}
+              onSave={(ids) => {
+                reorderModules(currentSubject.id, ids);
+                setReorderingSubjectId(null);
+              }}
+            />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            <ReorderGrid className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {currentSubject.modules.map((mod, idx) => {
                 const totalVideos = mod.videos?.length || 0;
                 const totalQuestions = mod.questions?.length || 0;
@@ -1764,10 +1791,12 @@ export const TeacherCurriculum = () => {
                           Mod {idx + 1}
                           <span className="font-semibold opacity-70"> · {totalSections} {totalSections === 1 ? 'section' : 'sections'}</span>
                         </span>
-                        <div className="flex items-center gap-1 text-slate-400 text-[10px] font-mono shrink-0">
-                          <Clock className="w-3 h-3" />
-                          <span>{mod.duration || '45 mins'}</span>
-                        </div>
+                        {mod.duration && (
+                          <div className="flex items-center gap-1 text-slate-400 text-[10px] font-mono shrink-0">
+                            <Clock className="w-3 h-3" />
+                            <span>{mod.duration}</span>
+                          </div>
+                        )}
                       </div>
 
                       <h4
@@ -1797,14 +1826,25 @@ export const TeacherCurriculum = () => {
                     </div>
 
                     <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => deleteModule(currentSubject.id, mod.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
-                        title="Delete Module"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => deleteModule(currentSubject.id, mod.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
+                          title="Delete Module"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                        {/* Move this module to another position; the others shift by one */}
+                        {currentSubject.modules.length > 1 && (
+                          <ModuleMoveButton
+                            title={mod.title}
+                            position={idx + 1}
+                            total={currentSubject.modules.length}
+                            onMove={(p) => moveModule(currentSubject.id, mod.id, p)}
+                          />
+                        )}
+                      </div>
 
                       <button
                         type="button"
@@ -1821,7 +1861,7 @@ export const TeacherCurriculum = () => {
                   </div>
                 );
               })}
-            </div>
+            </ReorderGrid>
           )}
         </section>
 
@@ -1892,11 +1932,12 @@ export const TeacherCurriculum = () => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Duration
+                      Duration <span className="font-normal text-slate-400">(optional)</span>
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. 45 mins"
+                      maxLength={40}
+                      placeholder="e.g. 45 mins (leave empty to hide)"
                       value={newModule.duration}
                       onChange={(e) => setNewModule({ ...newModule, duration: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087F8C]/20"
