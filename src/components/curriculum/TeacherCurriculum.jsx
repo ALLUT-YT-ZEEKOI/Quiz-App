@@ -514,6 +514,28 @@ export const TeacherCurriculum = () => {
             matchesDifficulty(q.difficulty, questionDifficultyFilter)
           );
 
+    // Sections are shared by the Videos, Notes and Q&A tabs, so each tab offers the same add-section buttons.
+    const addSectionHeaderButton = (
+      <button
+        type="button"
+        onClick={handleOpenAddSection}
+        className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-darkCard hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all active:scale-95"
+      >
+        <FolderPlus className="w-4 h-4 text-[#087F8C]" />
+        <span>Add Section</span>
+      </button>
+    );
+    const addNextSectionButton = (
+      <button
+        type="button"
+        onClick={handleOpenAddSection}
+        className="w-full py-3 rounded-2xl border-2 border-dashed border-[#087F8C]/25 dark:border-slate-700 text-[#0C4E5B] dark:text-cyan-300 hover:bg-[#F4FAFB] dark:hover:bg-slate-900/40 hover:border-[#087F8C]/50 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+      >
+        <FolderPlus className="w-4 h-4" />
+        <span>Add Section {sectionGroups.length + 1}</span>
+      </button>
+    );
+
     return (
       <div className="space-y-5 animate-in fade-in duration-200">
         {/* Breadcrumb Navigation — desktop only */}
@@ -554,13 +576,7 @@ export const TeacherCurriculum = () => {
           actions={
             activeModuleTab === 'videos' ? (
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                <button
-                  onClick={handleOpenAddSection}
-                  className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-darkCard hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all active:scale-95"
-                >
-                  <FolderPlus className="w-4 h-4 text-[#087F8C]" />
-                  <span>Add Section</span>
-                </button>
+                {addSectionHeaderButton}
                 <button
                   onClick={() => handleOpenAddVideo()}
                   className="flex-1 sm:flex-none justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#0C4E5B] to-[#125B69] hover:from-[#0E5866] hover:to-[#156776] text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_4px_16px_rgba(20,184,166,0.25)] border border-[#20B8C7]/40 active:scale-95 transition-all"
@@ -570,18 +586,22 @@ export const TeacherCurriculum = () => {
                 </button>
               </div>
             ) : activeModuleTab === 'notes' ? (
-              <button
-                onClick={() => {
-                  setNoteTarget(currentModule.sections?.[0]?.id || null);
-                  setNoteModalOpen(true);
-                }}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#0C4E5B] to-[#125B69] hover:from-[#0E5866] hover:to-[#156776] text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_4px_16px_rgba(20,184,166,0.25)] border border-[#20B8C7]/40 active:scale-95 transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Notes</span>
-              </button>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {addSectionHeaderButton}
+                <button
+                  onClick={() => {
+                    setNoteTarget(currentModule.sections?.[0]?.id || null);
+                    setNoteModalOpen(true);
+                  }}
+                  className="flex-1 sm:flex-none justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#0C4E5B] to-[#125B69] hover:from-[#0E5866] hover:to-[#156776] text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_4px_16px_rgba(20,184,166,0.25)] border border-[#20B8C7]/40 active:scale-95 transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Notes</span>
+                </button>
+              </div>
             ) : activeModuleTab === 'questions' ? (
               <div className="flex items-center gap-2 w-full sm:w-auto">
+                {addSectionHeaderButton}
                 <button
                   onClick={() => {
                     setQuestionTarget({ sectionId: currentModule.sections?.[0]?.id, day: 1 });
@@ -872,33 +892,31 @@ export const TeacherCurriculum = () => {
             })}
 
             {/* Add next section */}
-            <button
-              type="button"
-              onClick={handleOpenAddSection}
-              className="w-full py-3 rounded-2xl border-2 border-dashed border-[#087F8C]/25 dark:border-slate-700 text-[#0C4E5B] dark:text-cyan-300 hover:bg-[#F4FAFB] dark:hover:bg-slate-900/40 hover:border-[#087F8C]/50 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <FolderPlus className="w-4 h-4" />
-              <span>Add Section {sectionGroups.length + 1}</span>
-            </button>
+            {addNextSectionButton}
           </div>
         )}
 
         {/* TAB: STUDY NOTES */}
         {activeModuleTab === 'notes' && (
-          <ModuleNotesBoard
-            key={currentModule.id}
-            editable
-            subject={currentSubject}
-            module={currentModule}
-            onAdd={(sectionId) => {
-              setNoteTarget(sectionId);
-              setNoteModalOpen(true);
-            }}
-            onOpen={setViewingNote}
-            onDelete={(note) => deleteNote(currentSubject.id, currentModule.id, note.id)}
-            onEdit={setEditingNote}
-            onEditSection={handleOpenEditSection}
-          />
+          <div className="space-y-4">
+            <ModuleNotesBoard
+              key={currentModule.id}
+              editable
+              subject={currentSubject}
+              module={currentModule}
+              onAdd={(sectionId) => {
+                setNoteTarget(sectionId);
+                setNoteModalOpen(true);
+              }}
+              onOpen={setViewingNote}
+              onDelete={(note) => deleteNote(currentSubject.id, currentModule.id, note.id)}
+              onEdit={setEditingNote}
+              onEditSection={handleOpenEditSection}
+            />
+
+            {/* Add next section */}
+            {addNextSectionButton}
+          </div>
         )}
 
         {editingNote && (
@@ -1071,6 +1089,9 @@ export const TeacherCurriculum = () => {
                 setBulkModalOpen(true);
               }}
             />
+
+            {/* Add next section */}
+            {addNextSectionButton}
           </div>
         )}
 
