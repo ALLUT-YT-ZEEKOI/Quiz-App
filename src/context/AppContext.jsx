@@ -10,7 +10,10 @@ import {
   createSectionId,
   normalizeCurriculumSections,
   sectionDays,
-  dayQuizSettings
+  dayQuizSettings,
+  SECTION_TABS,
+  sectionInTab,
+  sectionsForTab
 } from '../utils/curriculumSections';
 import { saveNoteFile, deleteNoteFiles, collectFileNoteIds } from '../utils/notesStorage';
 import { addDays, isLifetime, pickLatestApproved, endOfDate, formatDate } from '../utils/subscriptionUtils';
@@ -1742,7 +1745,8 @@ export const AppProvider = ({ children }) => {
     const newModule = {
       ...moduleData,
       id: `mod-${Date.now()}`,
-      sections: [{ id: createSectionId(), title: 'Section 1', description: '' }],
+      // Lesson Videos, Study Notes and Questions & Answers each start with their own "Section 1"
+      sections: SECTION_TABS.map((tab) => ({ id: createSectionId(), title: 'Section 1', description: '', tabs: [tab] })),
       videos: [],
       notes: [],
       questions: []
@@ -1844,11 +1848,13 @@ export const AppProvider = ({ children }) => {
     );
   };
 
-  const addSection = (subjectId, moduleId, sectionData) => {
+  /** Adds a section to one tab of the module ('videos', 'notes' or 'questions'); it only appears there. */
+  const addSection = (subjectId, moduleId, sectionData, tab) => {
     const newSection = {
       title: (sectionData.title || '').trim() || 'New Section',
       description: (sectionData.description || '').trim(),
-      id: createSectionId()
+      id: createSectionId(),
+      ...(SECTION_TABS.includes(tab) ? { tabs: [tab] } : {})
     };
     mapModule(subjectId, moduleId, (m) => ({
       ...m,
@@ -1868,20 +1874,34 @@ export const AppProvider = ({ children }) => {
     showToast('Section updated', 'success');
   };
 
-  // Removes the section and every video inside it. Its notes and questions are kept as "unsorted"
-  // (so nothing students answered disappears). A module always keeps at least one section.
-  const deleteSection = (subjectId, moduleId, sectionId) => {
+  /**
+   * Removes a section from one tab ('videos', 'notes' or 'questions') together with that tab's
+   * content inside it (its videos, notes or questions). An older section shared by several tabs
+   * stays in the other tabs. Each tab always keeps at least one section.
+   */
+  const deleteSection = (subjectId, moduleId, sectionId, tab) => {
+    if (!SECTION_TABS.includes(tab)) return;
+    const module = curriculumSubjects.find((s) => s.id === subjectId)?.modules?.find((m) => m.id === moduleId);
+    if (tab === 'notes') {
+      deleteNoteFiles((module?.notes || []).filter((n) => n.sectionId === sectionId).map((n) => n.id));
+    }
     mapModule(subjectId, moduleId, (m) => {
-      const remaining = (m.sections || []).filter((sec) => sec.id !== sectionId);
-      const unsort = ({ sectionId: sid, day, ...rest }) => rest;
+      const target = (m.sections || []).find((sec) => sec.id === sectionId);
+      if (!target) return m;
+      const otherTabs = SECTION_TABS.filter((t) => t !== tab && sectionInTab(target, t));
+      let sections = otherTabs.length
+        ? (m.sections || []).map((sec) => (sec.id === sectionId ? { ...sec, tabs: otherTabs } : sec))
+        : (m.sections || []).filter((sec) => sec.id !== sectionId);
+      if (!sections.some((sec) => sectionInTab(sec, tab))) {
+        sections = [...sections, { id: createSectionId(), title: 'Section 1', description: '', tabs: [tab] }];
+      }
+      const keep = (item) => item.sectionId !== sectionId;
       return {
         ...m,
-        sections: remaining.length
-          ? remaining
-          : [{ id: createSectionId(), title: 'Section 1', description: '' }],
-        videos: (m.videos || []).filter((v) => v.sectionId !== sectionId),
-        notes: (m.notes || []).map((n) => (n.sectionId === sectionId ? unsort(n) : n)),
-        questions: (m.questions || []).map((q) => (q.sectionId === sectionId ? unsort(q) : q))
+        sections,
+        videos: tab === 'videos' ? (m.videos || []).filter(keep) : m.videos || [],
+        notes: tab === 'notes' ? (m.notes || []).filter(keep) : m.notes || [],
+        questions: tab === 'questions' ? (m.questions || []).filter(keep) : m.questions || []
       };
     });
     showToast('Section removed', 'info');
@@ -2142,9 +2162,9 @@ export const AppProvider = ({ children }) => {
                         {
                           ...newVideo,
                           // Fall back to the first section if none (or a stale one) was chosen
-                          sectionId: (m.sections || []).some((sec) => sec.id === newVideo.sectionId)
+                          sectionId: sectionsForTab(m, 'videos').some((sec) => sec.id === newVideo.sectionId)
                             ? newVideo.sectionId
-                            : m.sections?.[0]?.id
+                            : sectionsForTab(m, 'videos')[0]?.id
                         }
                       ]
                     }

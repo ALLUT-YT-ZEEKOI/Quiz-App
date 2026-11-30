@@ -10,10 +10,25 @@
 export const createSectionId = () =>
   `sec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
+// ---------------------------------------------------------------------------
+// Each tab of a module (Lesson Videos, Study Notes, Questions & Answers) has its own sections:
+//   section.tabs = ['videos']           -> the section only appears in that tab
+//   section.tabs missing                -> an older section, shared by all three tabs
+// A section made in one tab never appears in the others, and deleting it from a tab only
+// removes it there (a shared section stays in the tabs it is still used by).
+// ---------------------------------------------------------------------------
+export const SECTION_TABS = ['videos', 'notes', 'questions'];
+
+/** True when the section appears in this tab ('videos', 'notes' or 'questions'). */
+export const sectionInTab = (section, tab) => !Array.isArray(section?.tabs) || section.tabs.includes(tab);
+
+/** The module's sections shown in one tab, in order. */
+export const sectionsForTab = (module, tab) => (module?.sections || []).filter((s) => sectionInTab(s, tab));
+
 /**
  * Ensures a module has at least one section and that every video points to an
- * existing section. Legacy modules (no sections) get a "Section 1" that holds
- * all of their existing videos, so nothing is lost on upgrade.
+ * existing Lesson Videos section. Legacy modules (no sections) get a "Section 1" that
+ * holds all of their existing videos, so nothing is lost on upgrade.
  */
 export const normalizeModuleSections = (module) => {
   if (!module) return module;
@@ -24,8 +39,14 @@ export const normalizeModuleSections = (module) => {
     sections = [{ id: `sec-${module.id}-1`, title: 'Section 1', description: '' }];
   }
 
-  const validIds = new Set(sections.map((s) => s.id));
-  const fallbackId = sections[0].id;
+  let videoSections = sections.filter((s) => sectionInTab(s, 'videos'));
+  const validIds = new Set(videoSections.map((s) => s.id));
+  if (videoSections.length === 0 && videos.length > 0) {
+    // Videos with no Lesson Videos section left: give them one so they stay visible
+    videoSections = [{ id: `sec-${module.id}-videos`, title: 'Section 1', description: '', tabs: ['videos'] }];
+    sections = [...sections, ...videoSections];
+  }
+  const fallbackId = videoSections[0]?.id;
   const needsVideoFix = videos.some((v) => !validIds.has(v.sectionId));
 
   if (sections === module.sections && !needsVideoFix) return module;
@@ -53,7 +74,7 @@ export const groupVideosBySection = (module) => {
   const normalized = normalizeModuleSections(module) || { sections: [], videos: [] };
   const videos = normalized.videos || [];
 
-  const groups = (normalized.sections || []).map((section, sectionIndex) => ({
+  const groups = sectionsForTab(normalized, 'videos').map((section, sectionIndex) => ({
     section,
     sectionIndex,
     videos: videos.filter((v) => v.sectionId === section.id)
@@ -73,14 +94,14 @@ export const groupVideosBySection = (module) => {
 };
 
 // ---------------------------------------------------------------------------
-// Sections are shared by a module's videos, study notes and questions.
+// Study notes and questions use the sections of their own tab (see sectionsForTab).
 //   note.sectionId                 -> which section a note belongs to
 //   question.sectionId + .day      -> which section and day (1, 2, 3 ...) a question belongs to
 //   section.days                   -> how many days the admin created in that section (at least 1)
 // Notes / questions without a valid section are "unsorted" (older content), shown separately.
 // ---------------------------------------------------------------------------
 
-const sectionIdsOf = (module) => new Set((module?.sections || []).map((s) => s.id));
+const sectionIdsOf = (module, tab) => new Set(sectionsForTab(module, tab).map((s) => s.id));
 
 /** Day numbers of a section: 1..N, N = the section's day count or the highest day used. */
 export const sectionDays = (module, sectionId) => {
@@ -93,14 +114,14 @@ export const sectionDays = (module, sectionId) => {
 };
 
 /** True when a question sits in an existing section (so it belongs to a section / day). */
-export const isSortedQuestion = (module, q) => sectionIdsOf(module).has(q?.sectionId);
+export const isSortedQuestion = (module, q) => sectionIdsOf(module, 'questions').has(q?.sectionId);
 
 /** Notes grouped by section, plus the unsorted ones. */
 export const groupNotesBySection = (module) => {
-  const ids = sectionIdsOf(module);
+  const ids = sectionIdsOf(module, 'notes');
   const notes = module?.notes || [];
   return {
-    groups: (module?.sections || []).map((section, sectionIndex) => ({
+    groups: sectionsForTab(module, 'notes').map((section, sectionIndex) => ({
       section,
       sectionIndex,
       notes: notes.filter((n) => n.sectionId === section.id)
@@ -111,10 +132,10 @@ export const groupNotesBySection = (module) => {
 
 /** Questions grouped by section and day, plus the unsorted ones. */
 export const groupQuestionsBySection = (module) => {
-  const ids = sectionIdsOf(module);
+  const ids = sectionIdsOf(module, 'questions');
   const questions = module?.questions || [];
   return {
-    groups: (module?.sections || []).map((section, sectionIndex) => ({
+    groups: sectionsForTab(module, 'questions').map((section, sectionIndex) => ({
       section,
       sectionIndex,
       days: sectionDays(module, section.id).map((day) => ({

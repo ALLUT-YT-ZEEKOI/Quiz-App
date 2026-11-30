@@ -54,7 +54,7 @@ import { TestTimerField } from './TestTimerField';
 import { QuestionSearchBox, questionMatches } from '../common/QuestionSearch';
 import { ModuleNotesBoard } from './ModuleNotesBoard';
 import { CurriculumSection } from './CurriculumSection';
-import { sectionDays, testLabelOf, byStudentPin } from '../../utils/curriculumSections';
+import { sectionDays, testLabelOf, byStudentPin, sectionsForTab } from '../../utils/curriculumSections';
 import { EditDifficultyModal } from './EditDifficultyModal';
 import {
   formatEmbedUrl,
@@ -184,7 +184,7 @@ export const TeacherCurriculum = () => {
   const [sectionModalOpen, setSectionModalOpen] = useState(false);
   const [editingSectionId, setEditingSectionId] = useState(null);
   const [sectionForm, setSectionForm] = useState({ title: '', description: '' });
-  const [confirmDeleteSectionId, setConfirmDeleteSectionId] = useState(null);
+  const [sectionFormTab, setSectionFormTab] = useState('videos'); // the tab a new section is added to
 
   // Notes tab state
   const [noteModalOpen, setNoteModalOpen] = useState(false);
@@ -276,6 +276,59 @@ export const TeacherCurriculum = () => {
     } finally {
       setDeletingSubjectId(null);
     }
+  };
+
+  // Every delete in Subjects & Curriculum asks first (Esc or a click outside the pop-up cancels)
+  const handleDeleteModule = async (mod) => {
+    const parts = [
+      [mod.videos?.length, 'lesson video'],
+      [mod.notes?.length, 'study note'],
+      [mod.questions?.length, 'question']
+    ]
+      .filter(([n]) => n > 0)
+      .map(([n, word]) => `${n} ${word}${n === 1 ? '' : 's'}`);
+    const ok = await confirmDialog({
+      title: `Delete module “${mod.title}”?`,
+      message: `This permanently removes the module${parts.length ? ` with its ${parts.join(', ')}` : ''}. Students will no longer see it.`,
+      confirmLabel: 'Delete module',
+      tone: 'danger'
+    });
+    if (ok) deleteModule(currentSubject.id, mod.id);
+  };
+
+  const handleDeleteVideo = async (vid) => {
+    const ok = await confirmDialog({
+      title: `Delete video “${vid.title}”?`,
+      message: 'The lesson video is removed from this module. Students will no longer see it.',
+      confirmLabel: 'Delete video',
+      tone: 'danger'
+    });
+    if (ok) deleteVideo(currentSubject.id, currentModule.id, vid.id);
+  };
+
+  const handleDeleteVideoSection = async (section, videoCount) => {
+    const ok = await confirmDialog({
+      title: `Delete section “${section.title}”?`,
+      message: videoCount
+        ? `The section and its ${videoCount} ${videoCount === 1 ? 'video' : 'videos'} are removed from Lesson Videos. Students will no longer see them.`
+        : 'This empty section is removed from Lesson Videos.',
+      confirmLabel: 'Delete section',
+      tone: 'danger'
+    });
+    if (ok) deleteSection(currentSubject.id, currentModule.id, section.id, 'videos');
+  };
+
+  const handleRemoveEnrollQuestion = async (q, number) => {
+    if (q.question?.trim()) {
+      const ok = await confirmDialog({
+        title: `Remove question ${number}?`,
+        message: `“${q.question.trim()}” will no longer be asked when students enroll.`,
+        confirmLabel: 'Remove',
+        tone: 'danger'
+      });
+      if (!ok) return;
+    }
+    removeEnrollQuestion(q.id);
   };
 
   const handleOpenEditSubject = (sub) => {
@@ -412,7 +465,7 @@ export const TeacherCurriculum = () => {
 
   // Opens the Add Video modal with a section preselected (defaults to the last section)
   const handleOpenAddVideo = (sectionId) => {
-    const sections = currentModule?.sections || [];
+    const sections = sectionsForTab(currentModule, 'videos');
     setNewVideo((prev) => ({
       ...prev,
       sectionId: sectionId || sections[sections.length - 1]?.id || ''
@@ -420,8 +473,11 @@ export const TeacherCurriculum = () => {
     setVideoModalOpen(true);
   };
 
+  // Adds a section to the open tab only (Lesson Videos, Study Notes or Questions & Answers)
   const handleOpenAddSection = () => {
-    const nextNumber = (currentModule?.sections?.length || 0) + 1;
+    const tab = ['notes', 'questions'].includes(activeModuleTab) ? activeModuleTab : 'videos';
+    const nextNumber = sectionsForTab(currentModule, tab).length + 1;
+    setSectionFormTab(tab);
     setEditingSectionId(null);
     setSectionForm({ title: `Section ${nextNumber}`, description: '' });
     setSectionModalOpen(true);
@@ -445,7 +501,7 @@ export const TeacherCurriculum = () => {
         description: sectionForm.description.trim()
       });
     } else {
-      addSection(currentSubject.id, currentModule.id, sectionForm);
+      addSection(currentSubject.id, currentModule.id, sectionForm, sectionFormTab);
     }
     setSectionModalOpen(false);
     setEditingSectionId(null);
@@ -514,7 +570,11 @@ export const TeacherCurriculum = () => {
             matchesDifficulty(q.difficulty, questionDifficultyFilter)
           );
 
-    // Sections are shared by the Videos, Notes and Q&A tabs, so each tab offers the same add-section buttons.
+    // Videos, Notes and Q&A each have their own sections; these buttons add one to the open tab.
+    const tabSectionCount = sectionsForTab(
+      currentModule,
+      ['notes', 'questions'].includes(activeModuleTab) ? activeModuleTab : 'videos'
+    ).length;
     const addSectionHeaderButton = (
       <button
         type="button"
@@ -532,7 +592,7 @@ export const TeacherCurriculum = () => {
         className="w-full py-3 rounded-2xl border-2 border-dashed border-[#087F8C]/25 dark:border-slate-700 text-[#0C4E5B] dark:text-cyan-300 hover:bg-[#F4FAFB] dark:hover:bg-slate-900/40 hover:border-[#087F8C]/50 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
       >
         <FolderPlus className="w-4 h-4" />
-        <span>Add Section {sectionGroups.length + 1}</span>
+        <span>Add Section {tabSectionCount + 1}</span>
       </button>
     );
 
@@ -590,7 +650,7 @@ export const TeacherCurriculum = () => {
                 {addSectionHeaderButton}
                 <button
                   onClick={() => {
-                    setNoteTarget(currentModule.sections?.[0]?.id || null);
+                    setNoteTarget(sectionsForTab(currentModule, 'notes')[0]?.id || null);
                     setNoteModalOpen(true);
                   }}
                   className="flex-1 sm:flex-none justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#0C4E5B] to-[#125B69] hover:from-[#0E5866] hover:to-[#156776] text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_4px_16px_rgba(20,184,166,0.25)] border border-[#20B8C7]/40 active:scale-95 transition-all"
@@ -604,7 +664,7 @@ export const TeacherCurriculum = () => {
                 {addSectionHeaderButton}
                 <button
                   onClick={() => {
-                    setQuestionTarget({ sectionId: currentModule.sections?.[0]?.id, day: 1 });
+                    setQuestionTarget({ sectionId: sectionsForTab(currentModule, 'questions')[0]?.id, day: 1 });
                     setBulkModalOpen(true);
                   }}
                   className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-surface-darkCard hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-2xs transition-all active:scale-95"
@@ -615,7 +675,7 @@ export const TeacherCurriculum = () => {
                   <span className="sm:hidden">Bulk</span>
                 </button>
                 <button
-                  onClick={() => openAddQuestion({ sectionId: currentModule.sections?.[0]?.id, day: 1 })}
+                  onClick={() => openAddQuestion({ sectionId: sectionsForTab(currentModule, 'questions')[0]?.id, day: 1 })}
                   className="flex-1 sm:flex-none justify-center px-3.5 sm:px-4 py-2.5 sm:py-2 rounded-xl bg-gradient-to-r from-[#0C4E5B] to-[#125B69] hover:from-[#0E5866] hover:to-[#156776] text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-[0_4px_16px_rgba(20,184,166,0.25)] border border-[#20B8C7]/40 active:scale-95 transition-all"
                 >
                   <Plus className="w-4 h-4" />
@@ -690,7 +750,6 @@ export const TeacherCurriculum = () => {
         {activeModuleTab === 'videos' && (
           <div key={currentModule.id} className="space-y-4">
             {sectionGroups.map(({ section, sectionIndex, videos: sectionVideos }) => {
-              const isConfirmingDelete = confirmDeleteSectionId === section.id;
               return (
                 <CurriculumSection
                   key={section.id}
@@ -710,30 +769,6 @@ export const TeacherCurriculum = () => {
                     </span>
                   }
                   actions={
-                    isConfirmingDelete ? (
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto animate-in fade-in duration-150">
-                        <span className="text-[11px] font-semibold text-red-600 dark:text-red-400">
-                          Delete section{sectionVideos.length ? ` & ${sectionVideos.length} video${sectionVideos.length === 1 ? '' : 's'}` : ''}?
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteSectionId(null)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            deleteSection(currentSubject.id, currentModule.id, section.id);
-                            setConfirmDeleteSectionId(null);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    ) : (
                       <div className="flex items-center gap-1 shrink-0 self-end sm:self-auto">
                         <button
                           type="button"
@@ -755,11 +790,7 @@ export const TeacherCurriculum = () => {
                         {(sectionGroups.length > 1 || sectionVideos.length > 0) && (
                           <button
                             type="button"
-                            onClick={() =>
-                              sectionVideos.length === 0
-                                ? deleteSection(currentSubject.id, currentModule.id, section.id)
-                                : setConfirmDeleteSectionId(section.id)
-                            }
+                            onClick={() => handleDeleteVideoSection(section, sectionVideos.length)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
                             title="Delete Section"
                             aria-label={`Delete ${section.title}`}
@@ -768,7 +799,6 @@ export const TeacherCurriculum = () => {
                           </button>
                         )}
                       </div>
-                    )
                   }
                 >
 
@@ -874,7 +904,7 @@ export const TeacherCurriculum = () => {
                                 </button>
 
                                 <button
-                                  onClick={() => deleteVideo(currentSubject.id, currentModule.id, vid.id)}
+                                  onClick={() => handleDeleteVideo(vid)}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
                                   title="Delete Video"
                                 >
@@ -923,9 +953,9 @@ export const TeacherCurriculum = () => {
           <AddNoteModal
             key={editingNote.id}
             initialNote={editingNote}
-            sections={(currentModule.sections || []).map((sec) => ({ id: sec.id, title: sec.title }))}
+            sections={sectionsForTab(currentModule, 'notes').map((sec) => ({ id: sec.id, title: sec.title }))}
             initialSectionId={
-              (currentModule.sections || []).some((sec) => sec.id === editingNote.sectionId) ? editingNote.sectionId : ''
+              sectionsForTab(currentModule, 'notes').some((sec) => sec.id === editingNote.sectionId) ? editingNote.sectionId : ''
             }
             moduleTitle={currentModule.title}
             showToast={showToast}
@@ -942,8 +972,8 @@ export const TeacherCurriculum = () => {
               noteTarget ? ` · ${(currentModule.sections || []).find((sec) => sec.id === noteTarget)?.title || ''}` : ''
             }`}
             showToast={showToast}
-            sections={(currentModule.sections || []).map((sec) => ({ id: sec.id, title: sec.title }))}
-            initialSectionId={noteTarget || currentModule.sections?.[0]?.id || ''}
+            sections={sectionsForTab(currentModule, 'notes').map((sec) => ({ id: sec.id, title: sec.title }))}
+            initialSectionId={noteTarget || sectionsForTab(currentModule, 'notes')[0]?.id || ''}
             onClose={() => setNoteModalOpen(false)}
             onSave={(noteData, file, sectionId) =>
               addNote(currentSubject.id, currentModule.id, sectionId ? { ...noteData, sectionId } : noteData, file)
@@ -1197,7 +1227,7 @@ export const TeacherCurriculum = () => {
                     Section *
                   </label>
                   <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Section">
-                    {(currentModule.sections || []).map((sec, sIdx) => {
+                    {sectionsForTab(currentModule, 'videos').map((sec, sIdx) => {
                       const isSelected = newVideo.sectionId === sec.id;
                       return (
                         <button
@@ -1500,7 +1530,7 @@ export const TeacherCurriculum = () => {
                     }}
                     className="w-full px-3 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
                   >
-                    {(currentModule.sections || []).flatMap((sec) =>
+                    {sectionsForTab(currentModule, 'questions').flatMap((sec) =>
                       sectionDays(currentModule, sec.id).map((day) => (
                         <option key={`${sec.id}|${day}`} value={`${sec.id}|${day}`}>
                           {testLabelOf(currentModule, sec.id, day)}
@@ -1798,7 +1828,7 @@ export const TeacherCurriculum = () => {
               {currentSubject.modules.map((mod, idx) => {
                 const totalVideos = mod.videos?.length || 0;
                 const totalQuestions = mod.questions?.length || 0;
-                const totalSections = mod.sections?.length || 0;
+                const totalSections = sectionsForTab(mod, 'videos').length;
                 const totalNotes = mod.notes?.length || 0;
 
                 return (
@@ -1850,7 +1880,7 @@ export const TeacherCurriculum = () => {
                       <div className="flex items-center gap-1.5 min-w-0">
                         <button
                           type="button"
-                          onClick={() => deleteModule(currentSubject.id, mod.id)}
+                          onClick={() => handleDeleteModule(mod)}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors shrink-0"
                           title="Delete Module"
                         >
@@ -2526,7 +2556,7 @@ export const TeacherCurriculum = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => removeEnrollQuestion(q.id)}
+                      onClick={() => handleRemoveEnrollQuestion(q, i + 1)}
                       className="mt-1 p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 shrink-0"
                       title="Remove question"
                       aria-label={`Remove question ${i + 1}`}

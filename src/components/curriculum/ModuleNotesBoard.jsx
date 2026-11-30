@@ -1,5 +1,5 @@
 import React from 'react';
-import { Plus, Inbox, NotebookText, Eye, Pencil } from 'lucide-react';
+import { Plus, Inbox, NotebookText, Eye, Pencil, Trash2 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { confirmDialog } from '../common/ConfirmDialog';
 import { groupNotesBySection } from '../../utils/curriculumSections';
@@ -7,14 +7,30 @@ import { NotesList } from './ModuleNotes';
 import { CurriculumSection } from './CurriculumSection';
 
 /**
- * A module's study notes grouped by the module's sections (the same sections as its videos and
- * questions). Older notes without a section are listed as "Unsorted" (admin) / "More notes" (students).
- * Admin (editable): add notes to a section, delete, and move unsorted notes into a section.
+ * A module's study notes grouped by the Study Notes tab's own sections. Older notes without a
+ * section are listed as "Unsorted" (admin) / "More notes" (students).
+ * Admin (editable): add notes to a section, delete notes or a whole section, and move unsorted
+ * notes into a section.
  */
 export const ModuleNotesBoard = ({ subject, module, editable = false, onAdd, onOpen, onDelete, onEdit, onEditSection }) => {
-  const { moveNote } = useApp();
+  const { moveNote, deleteSection } = useApp();
   const { groups, unsorted } = groupNotesBySection(module);
   const total = (module.notes || []).length;
+
+  // Same rule as Lesson Videos: the last section can only be deleted while it has notes.
+  // Always asks first (Esc or a click outside the pop-up cancels).
+  const handleDeleteSection = async (g) => {
+    const n = g.notes.length;
+    const ok = await confirmDialog({
+      title: `Delete section “${g.section.title}”?`,
+      message: n
+        ? `The section and its ${n} ${n === 1 ? 'note' : 'notes'} are removed from Study Notes. Students will no longer see them.`
+        : 'This empty section is removed from Study Notes.',
+      confirmLabel: 'Delete section',
+      tone: 'danger'
+    });
+    if (ok) deleteSection(subject.id, module.id, g.section.id, 'notes');
+  };
 
   if (!editable && total === 0) {
     return (
@@ -62,6 +78,17 @@ export const ModuleNotesBoard = ({ subject, module, editable = false, onAdd, onO
                   aria-label={`Rename ${g.section.title}`}
                 >
                   <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {(groups.length > 1 || g.notes.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSection(g)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  title="Delete section"
+                  aria-label={`Delete ${g.section.title}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>

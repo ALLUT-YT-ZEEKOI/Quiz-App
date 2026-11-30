@@ -30,6 +30,7 @@ import {
   Check
 } from 'lucide-react';
 import { getNoteFile, formatFileSize } from '../../utils/notesStorage';
+import { confirmDialog } from '../common/ConfirmDialog';
 import { parseDriveLink, DRIVE_KINDS } from '../../utils/driveLinks';
 
 const PdfNoteReader = lazy(() => import('./PdfNoteReader'));
@@ -127,7 +128,16 @@ const useNoteFileUrl = (note) => {
 // =========================================================================
 
 export const NotesList = ({ notes, onOpen, onDelete, onEdit, emptyState, studentView = false }) => {
-  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  // Asks in a pop-up before deleting (Esc or a click outside cancels)
+  const handleDelete = async (note) => {
+    const ok = await confirmDialog({
+      title: `Delete notes “${note.title}”?`,
+      message: `These study notes${note.type === 'file' ? ' and their file are' : ' are'} removed from this module. Students will no longer see them.`,
+      confirmLabel: 'Delete notes',
+      tone: 'danger'
+    });
+    if (ok) onDelete(note);
+  };
 
   if (!notes || notes.length === 0) return emptyState || null;
 
@@ -215,54 +225,29 @@ export const NotesList = ({ notes, onOpen, onDelete, onEdit, emptyState, student
             </div>
 
             <div className="mt-auto pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
-              {confirmDeleteId === note.id ? (
-                <div className="flex items-center gap-1.5 w-full justify-end animate-in fade-in duration-150">
-                  <span className="text-[11px] font-semibold text-red-600 dark:text-red-400 mr-auto">Delete these notes?</span>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteId(null)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDelete(note);
-                      setConfirmDeleteId(null);
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold"
-                  >
-                    Delete
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {action}
+              {action}
 
-                  {onEdit && (
-                    <button
-                      type="button"
-                      onClick={() => onEdit(note)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-[#087F8C] hover:bg-[#E6F4F6] dark:hover:bg-[#0E353E] transition-colors ml-auto"
-                      title="Edit Notes"
-                      aria-label={`Edit ${note.title}`}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  {onDelete && (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(note.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
-                      title="Delete Notes"
-                      aria-label={`Delete ${note.title}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </>
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={() => onEdit(note)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#087F8C] hover:bg-[#E6F4F6] dark:hover:bg-[#0E353E] transition-colors ml-auto"
+                  title="Edit Notes"
+                  aria-label={`Edit ${note.title}`}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(note)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                  title="Delete Notes"
+                  aria-label={`Delete ${note.title}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
               )}
             </div>
           </article>

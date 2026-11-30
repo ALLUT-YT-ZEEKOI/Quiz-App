@@ -388,10 +388,25 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
     renameSectionDay,
     setQaVisibility,
     updateDayQuizSettings,
-    updateModule
+    updateModule,
+    deleteSection
   } = useApp();
 
   const { groups, unsorted } = groupQuestionsBySection(module);
+
+  // Same rule as Lesson Videos: the last section can only be deleted while it has questions.
+  // Always asks first (Esc or a click outside the pop-up cancels).
+  const handleDeleteSection = async (section, count) => {
+    const ok = await confirmDialog({
+      title: `Delete section “${section.title}”?`,
+      message: count
+        ? `The section, its days and its ${count} ${count === 1 ? 'question' : 'questions'} are removed from Questions & Answers. Results students already got are kept.`
+        : 'This empty section and its days are removed from Questions & Answers.',
+      confirmLabel: 'Delete section',
+      tone: 'danger'
+    });
+    if (ok) deleteSection(subject.id, module.id, section.id, 'questions');
+  };
   const searching = search.trim().length > 0;
   // Days start closed: only their header row shows until the admin opens them (all open while searching)
   const [openDays, setOpenDays] = React.useState(() => new Set());
@@ -577,6 +592,17 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                     aria-label={`Rename ${g.section.title}`}
                   >
                     <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {(groups.length > 1 || sectionTotal > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSection(g.section, sectionTotal)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                    title="Delete section"
+                    aria-label={`Delete ${g.section.title}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
