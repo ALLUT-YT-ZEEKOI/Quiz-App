@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { copyText } from '../../utils/clipboard';
 import {
   X,
   FileText,
@@ -74,6 +75,32 @@ Difficulty: ${easyL}
 Explanation: [Optional — use one of: ${labelList}]
 `;
 };
+
+const OPTION_LETTERS = 'ABCD';
+const oneLine = (v) => String(v ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+
+/**
+ * Writes questions in the same A4 text format the bulk upload reads (the reverse of parseA4Questions),
+ * so copied questions can be pasted back into "Bulk" as they are.
+ * levelOf(q) gives the difficulty word to write (e.g. "Basic"); left out when it can't be read back.
+ */
+export function formatA4Questions(questions, levelOf = (q) => q.difficulty) {
+  return (questions || [])
+    .map((q, i) => {
+      const lines = [`${i + 1}. ${oneLine(q.question)}`];
+      (q.options || []).slice(0, OPTION_LETTERS.length).forEach((opt, o) => {
+        lines.push(`${OPTION_LETTERS[o]}) ${oneLine(opt)}`);
+      });
+      const answer = Number.isInteger(q.correctAnswer) && q.correctAnswer >= 0 && q.correctAnswer < 4 ? q.correctAnswer : 0;
+      lines.push(`Answer: ${OPTION_LETTERS[answer]}`);
+      const level = oneLine(levelOf(q));
+      if (/^[a-zA-Z0-9\s]+$/.test(level)) lines.push(`Difficulty: ${level}`); // same characters the parser accepts
+      const explanation = oneLine(q.explanation);
+      if (explanation) lines.push(`Explanation: ${explanation}`);
+      return lines.join('\n');
+    })
+    .join('\n\n');
+}
 
 export function parseA4Questions(text) {
   if (!text || !text.trim()) return [];
@@ -214,12 +241,15 @@ export const BulkQuestionUploadModal = ({
   subjectName,
   moduleName,
   onImport,
-  extraSettings = null // optional settings shown above the paste area (e.g. the test's timer)
+  extraSettings = null, // optional settings shown above the paste area (e.g. the test's timer)
+  existingQuestions = [] // questions already in this day / test: "Copy current questions" copies them in this format
 }) => {
   const {
     difficultyLevels = [],
     matchesDifficulty = () => false,
-    normalizeDifficulty = (v) => v || 'medium'
+    normalizeDifficulty = (v) => v || 'medium',
+    getDifficultyLabel = (v) => v,
+    showToast = () => {}
   } = useApp();
   const [inputText, setInputText] = useState('');
   const [activeTab, setActiveTab] = useState('paste'); // 'paste' | 'preview'
@@ -260,6 +290,23 @@ export const BulkQuestionUploadModal = ({
     navigator.clipboard.writeText(buildA4Blank(levelLabels));
     setCopiedTemplate(true);
     setTimeout(() => setCopiedTemplate(false), 2000);
+  };
+
+  // Copy the questions already in this day / test, in this same format
+  const [copiedExisting, setCopiedExisting] = useState(false);
+  const handleCopyExisting = async () => {
+    const text = formatA4Questions(
+      existingQuestions.map((q) => ({ ...q, question: q.question ?? q.questionText })),
+      (q) => getDifficultyLabel(q.difficulty)
+    );
+    if (!(await copyText(text))) {
+      showToast('Could not copy. Your browser blocked the clipboard.', 'warning');
+      return;
+    }
+    const n = existingQuestions.length;
+    showToast(`Copied ${n} ${n === 1 ? 'question' : 'questions'} in bulk upload format`, 'success', 3000);
+    setCopiedExisting(true);
+    setTimeout(() => setCopiedExisting(false), 2000);
   };
 
   // Download template as text file
@@ -414,6 +461,24 @@ export const BulkQuestionUploadModal = ({
                 </>
               )}
             </button>
+
+            {existingQuestions.length > 0 && (
+              <button
+                type="button"
+                onClick={handleCopyExisting}
+                title={`Copy the ${existingQuestions.length} questions already here, in this format`}
+                className="px-2.5 py-1.5 rounded-lg bg-[#E6F4F6] dark:bg-[#0E353E] hover:bg-[#d4eef1] text-[#0C4E5B] dark:text-cyan-200 font-semibold border border-[#087F8C]/30 flex items-center gap-1.5 transition-all"
+              >
+                {copiedExisting ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span aria-live="polite">
+                  {copiedExisting ? 'Copied!' : `Copy Current Questions (${existingQuestions.length})`}
+                </span>
+              </button>
+            )}
 
             <button
               onClick={handleDownloadTemplate}

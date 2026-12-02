@@ -10,8 +10,26 @@ import { applyContentAccess, CONTENT_ACCESS_SETTING_ID } from '../services/conte
 
 const byId = (item) => item?.id;
 
+/**
+ * Subject status set by the admin: 'active' (students see it), 'draft' or 'archived' (hidden from students).
+ * Subjects saved before statuses existed have none and count as active.
+ * Same rule as isSubjectVisibleToStudents in the frontend's src/utils/curriculumSections.js.
+ */
+export const isSubjectVisibleToStudents = (subject) =>
+  !!subject && subject.status !== 'draft' && subject.status !== 'archived';
+
+/** MongoDB filter matching only subjects students may see. */
+const STUDENT_VISIBLE_SUBJECT = { status: { $nin: ['draft', 'archived'] } };
+
+/** A subject a student may use (pin, subscribe, take its quizzes), or null. */
+const findStudentSubject = (subjectId, projection) =>
+  getDb()
+    .collection('curriculum_subjects')
+    .findOne({ _id: subjectId, _deleted: { $ne: true }, ...STUDENT_VISIBLE_SUBJECT }, projection ? { projection } : undefined);
+
 export const COLLECTIONS = {
-  curriculum: { mongo: 'curriculum_subjects', key: byId },
+  // Draft and archived subjects are hidden from students (they arrive as deletions when the admin hides one)
+  curriculum: { mongo: 'curriculum_subjects', key: byId, hiddenFromStudent: (doc) => !isSubjectVisibleToStudents(doc) },
   curriculumAttempts: { mongo: 'curriculum_attempts', key: byId, own: true },
   subscriptions: { mongo: 'subscriptions', key: byId, own: true },
   examinations: { mongo: 'examinations', key: byId },
@@ -87,7 +105,10 @@ export const buildStudentContext = async (studentId) => {
     db.collection('app_settings').findOne({ _id: CONTENT_ACCESS_SETTING_ID, _deleted: { $ne: true } }),
     db
       .collection('curriculum_subjects')
-      .find({ _deleted: { $ne: true }, $or: [{ price: { $in: [0, '0', null, ''] } }, { price: { $exists: false } }] }, { projection: { _id: 1 } })
+      .find(
+        { _deleted: { $ne: true }, ...STUDENT_VISIBLE_SUBJECT, $or: [{ price: { $in: [0, '0', null, ''] } }, { price: { $exists: false } }] },
+        { projection: { _id: 1 } }
+      )
       .toArray()
   ]);
   const activeSubjectIds = new Set(
@@ -176,7 +197,7 @@ export const checkStudentWrite = async (name, user, existing, incoming) => {
           !subjectId || id !== JSON.stringify([me, subjectId])) {
         return { action: 'reject', reason: 'Invalid subject pin' };
       }
-      const subject = await collectionOf('curriculum').findOne({ _id: subjectId, _deleted: { $ne: true } }, { projection: { _id: 1 } });
+      const subject = await findStudentSubject(subjectId, { _id: 1 });
       if (!subject) return { action: 'reject', reason: 'Subject is no longer available' };
       return { action: 'accept', item: { id, studentId: me, subjectId } };
     }
@@ -197,7 +218,8 @@ export const checkStudentWrite = async (name, user, existing, incoming) => {
     case 'curriculumAttempts': {
       if (existing) return { action: 'ignore' };
       if (!own(incoming)) return { action: 'reject', reason: 'Not your attempt' };
-      const subject = await getDb().collection('curriculum_subjects').findOne({ _id: incoming.subjectId, _deleted: { $ne: true } });
+      const subject = await findStudentSubject(incoming.subjectId);
+      if (!subject) return { action: 'reject', reason: 'This subject is no longer available' };
       // Retest can be off per Section · Day (section.daySettings), else fall back to module.allowRetest
       const module = (subject?.modules || []).find((m) => m.id === incoming.moduleId);
       const dayNum = incoming.sectionId ? Number(incoming.day) || 1 : null;
@@ -233,7 +255,7 @@ export const checkStudentWrite = async (name, user, existing, incoming) => {
     case 'subscriptions': {
       if (existing) return { action: 'ignore' };
       if (!own(incoming)) return { action: 'reject', reason: 'Not your request' };
-      const subject = await getDb().collection('curriculum_subjects').findOne({ _id: incoming.subjectId, _deleted: { $ne: true } });
+      const subject = await findStudentSubject(incoming.subjectId);
       if (!subject) return { action: 'reject', reason: 'Subject not found' };
       const { startsAt, expiresAt, reviewedAt, answers: sentAnswers, ...rest } = incoming;
       // Answers to the admin's questions for this subject (only those questions, text kept short)

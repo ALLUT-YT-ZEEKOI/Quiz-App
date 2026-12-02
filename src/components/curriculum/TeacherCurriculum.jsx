@@ -44,7 +44,13 @@ import {
   CalendarDays,
   ClipboardCheck,
   Pin,
-  ArrowUpDown
+  ArrowUpDown,
+  Archive,
+  ArchiveRestore,
+  Rocket,
+  FilePen,
+  EyeOff,
+  Eye
 } from 'lucide-react';
 import { CustomDatePicker } from '../common/CustomDatePicker';
 import { BulkQuestionUploadModal } from './BulkQuestionUploadModal';
@@ -54,7 +60,7 @@ import { TestTimerField } from './TestTimerField';
 import { QuestionSearchBox, questionMatches } from '../common/QuestionSearch';
 import { ModuleNotesBoard } from './ModuleNotesBoard';
 import { CurriculumSection } from './CurriculumSection';
-import { sectionDays, testLabelOf, byStudentPin, sectionsForTab } from '../../utils/curriculumSections';
+import { sectionDays, testLabelOf, byStudentPin, sectionsForTab, subjectStatus } from '../../utils/curriculumSections';
 import { EditDifficultyModal } from './EditDifficultyModal';
 import {
   formatEmbedUrl,
@@ -76,10 +82,51 @@ import {
   formatAccess
 } from '../../utils/subscriptionUtils';
 
+// Look of the status strip on each subject card, and the one next step it offers:
+// Live -> Archive, Draft -> Make Active, Archived -> Restore (to Active)
+const SUBJECT_STATUS_META = {
+  active: {
+    label: 'Live',
+    hint: 'students see it',
+    strip: 'bg-emerald-50/70 dark:bg-emerald-950/25',
+    dot: 'bg-emerald-500 ring-emerald-500/20',
+    text: 'text-emerald-800 dark:text-emerald-300',
+    actionLabel: 'Archive',
+    actionTitle: 'Archive: hide this subject from students (you can restore it later)',
+    actionIcon: Archive,
+    action:
+      'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-white dark:hover:bg-slate-800 hover:shadow-sm'
+  },
+  draft: {
+    label: 'Draft',
+    hint: 'hidden from students',
+    strip: 'bg-amber-50/80 dark:bg-amber-950/25',
+    dot: 'bg-amber-500 ring-amber-500/20',
+    text: 'text-amber-800 dark:text-amber-300',
+    actionLabel: 'Make Active',
+    actionTitle: 'Make this subject active so students can see it',
+    actionIcon: Rocket,
+    action: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/25'
+  },
+  archived: {
+    label: 'Archived',
+    hint: 'hidden from students',
+    strip: 'bg-slate-100/80 dark:bg-slate-800/40',
+    dot: 'bg-slate-400 ring-slate-400/20',
+    text: 'text-slate-600 dark:text-slate-300',
+    actionLabel: 'Restore',
+    actionTitle: 'Restore to Active so students can see this subject again',
+    actionIcon: ArchiveRestore,
+    action:
+      'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+  }
+};
+
 export const TeacherCurriculum = () => {
   const {
     curriculumSubjects,
     setSubjectPinnedForStudents,
+    setSubjectStatus,
     moveModule,
     reorderModules,
     curriculumAttempts,
@@ -257,9 +304,22 @@ export const TeacherCurriculum = () => {
       description: '',
       color: '#2563EB',
       enrollQuestions: [],
+      // Adding from the Draft tab starts a draft; otherwise the subject is active right away
+      status: subjectTab === 'draft' ? 'draft' : 'active',
       thumbnail: 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=600'
     });
     setSubjectModalOpen(true);
+  };
+
+  // Archiving hides the subject from every student, including those who paid: ask first
+  const handleArchiveSubject = async (subject) => {
+    const ok = await confirmDialog({
+      title: `Archive “${subject.name}”?`,
+      message:
+        'Students will no longer see this subject, including students who subscribed. Nothing is deleted: you can restore it to Active any time from the Archived tab.',
+      confirmLabel: 'Archive subject'
+    });
+    if (ok) setSubjectStatus(subject.id, 'archived');
   };
 
   const handleDeleteSubject = async (subject) => {
@@ -344,6 +404,7 @@ export const TeacherCurriculum = () => {
       description: sub.description || '',
       color: sub.color || '#2563EB',
       enrollQuestions: Array.isArray(sub.enrollQuestions) ? sub.enrollQuestions : [],
+      status: subjectStatus(sub),
       thumbnail: sub.thumbnail || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=600'
     });
     setSubjectModalOpen(true);
@@ -407,7 +468,12 @@ export const TeacherCurriculum = () => {
     const enrollQuestions = (newSubject.enrollQuestions || [])
       .map((q) => ({ ...q, question: String(q.question || '').trim().slice(0, 300) }))
       .filter((q) => q.question);
-    const subjectData = { ...newSubject, enrollQuestions, accessUntil: isPaid ? newSubject.accessUntil || null : null };
+    const status = subjectStatus(newSubject);
+    const subjectData = { ...newSubject, status, enrollQuestions, accessUntil: isPaid ? newSubject.accessUntil || null : null };
+    const editedSubject = editingSubjectId ? curriculumSubjects.find((s) => s.id === editingSubjectId) : null;
+    if (!editedSubject || subjectStatus(editedSubject) !== status) subjectData.statusChangedAt = new Date().toISOString();
+    // Keep the saved subject in view: open the tab of its status
+    if (subjectTab !== 'all' && subjectTab !== status) setSubjectTab(status);
     if (editingSubjectId) {
       updateSubject(editingSubjectId, subjectData);
       showToast(`Subject "${newSubject.name}" updated`, 'success');
@@ -1687,6 +1753,14 @@ export const TeacherCurriculum = () => {
           extraSettings={
             currentModule ? <TestTimerField subject={currentSubject} module={currentModule} target={questionTarget} /> : null
           }
+          // Questions already in this section · day, for "Copy Current Questions"
+          existingQuestions={
+            currentModule && questionTarget?.sectionId
+              ? (currentModule.questions || []).filter(
+                  (q) => q.sectionId === questionTarget.sectionId && (Number(q.day) || 1) === (Number(questionTarget.day) || 1)
+                )
+              : []
+          }
           onImport={(questions) => {
             addCurriculumQuestionsBulk(
               currentSubject.id,
@@ -2036,9 +2110,13 @@ export const TeacherCurriculum = () => {
   // VIEW 1: SUBJECTS DIRECTORY (Root Studio)
   // =========================================================================
   // Filter subjects based on tab and search
+  const statusCounts = { active: 0, draft: 0, archived: 0 };
+  (curriculumSubjects || []).forEach((sub) => {
+    statusCounts[subjectStatus(sub)] += 1;
+  });
+
   const filteredSubjectsList = (curriculumSubjects || []).filter((sub) => {
-    if (subjectTab === 'draft') return false;
-    if (subjectTab === 'archived') return false;
+    if (subjectTab !== 'all' && subjectStatus(sub) !== subjectTab) return false;
     if (!subjectSearch.trim()) return true;
     const q = subjectSearch.toLowerCase();
     return (
@@ -2074,9 +2152,9 @@ export const TeacherCurriculum = () => {
         <div className="grid grid-cols-4 gap-1 p-1 sm:p-1.5 rounded-xl bg-[#E8F3F4] dark:bg-slate-800/80 border border-[#087F8C]/15 dark:border-slate-700/60 text-[11px] sm:text-xs font-bold">
           {[
             { id: 'all', short: 'All', label: `All Subjects (${curriculumSubjects.length})` },
-            { id: 'active', short: 'Active', label: `Active (${curriculumSubjects.length})` },
-            { id: 'draft', short: 'Draft', label: 'Draft (0)' },
-            { id: 'archived', short: 'Archive', label: 'Archived (0)' }
+            { id: 'active', short: `Active (${statusCounts.active})`, label: `Active (${statusCounts.active})` },
+            { id: 'draft', short: `Draft (${statusCounts.draft})`, label: `Draft (${statusCounts.draft})` },
+            { id: 'archived', short: `Archive (${statusCounts.archived})`, label: `Archived (${statusCounts.archived})` }
           ].map((tab) => (
             <button
               key={tab.id}
@@ -2111,10 +2189,22 @@ export const TeacherCurriculum = () => {
         <div className="p-8 sm:p-12 text-center bg-white dark:bg-surface-darkCard rounded-3xl border border-dashed border-slate-300 dark:border-slate-800 space-y-3">
           <BookOpen className="w-12 h-12 text-slate-300 mx-auto" />
           <h3 className="font-bold text-slate-700 dark:text-slate-300 text-base">
-            No Subjects Found
+            {subjectSearch.trim()
+              ? 'No Subjects Found'
+              : subjectTab === 'draft'
+                ? 'No Draft Subjects'
+                : subjectTab === 'archived'
+                  ? 'No Archived Subjects'
+                  : 'No Subjects Found'}
           </h3>
           <p className="text-xs text-slate-400 max-w-sm mx-auto">
-            No subjects match your search or filter. Tap Add Subject to create one.
+            {subjectSearch.trim()
+              ? 'No subjects match your search or filter. Tap Add Subject to create one.'
+              : subjectTab === 'draft'
+                ? 'Drafts are hidden from students until you publish them. Tap Add Subject to start one.'
+                : subjectTab === 'archived'
+                  ? 'Archive an active subject to hide it from students. You can restore it any time.'
+                  : 'No subjects match your search or filter. Tap Add Subject to create one.'}
           </p>
         </div>
       ) : (
@@ -2130,19 +2220,22 @@ export const TeacherCurriculum = () => {
               0
             );
             const priceVal = sub.price !== undefined ? Number(sub.price) : 499;
+            const status = subjectStatus(sub);
 
             return (
               <div
                 key={sub.id || sIdx}
-                className="bg-white dark:bg-surface-darkCard rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-subtle sm:shadow-premium card-hover-lift flex flex-col justify-between group"
+                className="bg-white dark:bg-surface-darkCard rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-subtle sm:shadow-premium card-hover-lift flex flex-col group"
               >
-                <div>
+                <div className="flex-1 flex flex-col">
                   {/* Banner Thumbnail */}
                   <div className="h-24 sm:h-32 w-full relative overflow-hidden bg-slate-900">
                     <img
                       src={sub.thumbnail || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&q=80&w=600'}
                       alt={sub.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-90"
+                      className={`w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ${
+                        status === 'archived' ? 'opacity-50 grayscale' : 'opacity-90'
+                      }`}
                       onError={(e) => {
                         e.target.onerror = null;
                         e.target.src =
@@ -2193,8 +2286,9 @@ export const TeacherCurriculum = () => {
                   </div>
 
                   {/* Body Content Info */}
-                  <div className="p-2 sm:p-3.5 space-y-1.5 sm:space-y-2">
-                    <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 leading-snug">
+                  <div className="flex-1 flex flex-col gap-1.5 sm:gap-2 p-2 sm:p-3.5">
+                    {/* Always two lines tall so every card in a row lines up */}
+                    <p className="hidden sm:[display:-webkit-box] line-clamp-2 min-h-[2.75em] text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                       {sub.description && sub.description !== sub.name
                         ? sub.description
                         : `${sub.category || 'General'} · ${totalModules} modules`}
@@ -2214,6 +2308,38 @@ export const TeacherCurriculum = () => {
                         <span>{totalQuestions}</span>
                       </div>
                     </div>
+
+                    {/* Status strip: where the subject stands + its one next step.
+                        Pinned to the bottom of the body so it lines up across a row. */}
+                    {(() => {
+                      const meta = SUBJECT_STATUS_META[status];
+                      const ActionIcon = meta.actionIcon;
+                      return (
+                        <div
+                          className={`mt-auto flex items-center justify-between gap-1.5 rounded-lg pl-2 pr-1 py-1 ${meta.strip}`}
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <span className={`size-1.5 sm:size-2 rounded-full shrink-0 ring-[3px] ${meta.dot}`} aria-hidden="true" />
+                            <span className={`text-[10px] sm:text-[11px] font-bold truncate ${meta.text}`}>
+                              {meta.label}
+                              <span className="hidden lg:inline font-medium opacity-70"> · {meta.hint}</span>
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              status === 'active' ? handleArchiveSubject(sub) : setSubjectStatus(sub.id, 'active')
+                            }
+                            title={meta.actionTitle}
+                            aria-label={`${meta.actionLabel}: ${sub.name}`}
+                            className={`shrink-0 inline-flex items-center gap-1 h-6 sm:h-7 px-2 sm:px-2.5 rounded-md text-[10px] sm:text-[11px] font-bold transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087F8C]/40 ${meta.action}`}
+                          >
+                            <ActionIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+                            {meta.actionLabel}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -2335,6 +2461,61 @@ export const TeacherCurriculum = () => {
               onSubmit={handleCreateSubject}
               className="p-3 md:p-6 pt-3 md:pt-0 space-y-3.5 pb-28 md:pb-6"
             >
+              {/* Status: Active (students see it) / Draft / Archived (hidden from students) */}
+              <div className="p-3.5 rounded-2xl bg-white dark:bg-surface-darkCard md:bg-slate-50/80 md:dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2 shadow-subtle md:shadow-none">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-200">Status</p>
+                <div
+                  role="radiogroup"
+                  aria-label="Subject status"
+                  className={`grid gap-1.5 ${editingSubjectId ? 'grid-cols-3' : 'grid-cols-2'}`}
+                >
+                  {[
+                    { id: 'active', label: 'Active', icon: Eye },
+                    { id: 'draft', label: 'Draft', icon: FilePen },
+                    // Archiving is for existing subjects only
+                    ...(editingSubjectId ? [{ id: 'archived', label: 'Archived', icon: Archive }] : [])
+                  ].map(({ id, label, icon: Icon }) => {
+                    const selected = subjectStatus(newSubject) === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setNewSubject({ ...newSubject, status: id })}
+                        className={`min-h-[2.5rem] px-2 py-2 rounded-xl text-xs font-bold border inline-flex items-center justify-center gap-1.5 transition-all ${
+                          selected
+                            ? id === 'active'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-500'
+                              : id === 'draft'
+                                ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-500'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-500'
+                            : 'bg-slate-50 dark:bg-slate-900 text-slate-500 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-start gap-1.5">
+                  {subjectStatus(newSubject) === 'active' ? (
+                    <>
+                      <Eye className="w-3.5 h-3.5 mt-px shrink-0 text-emerald-600" aria-hidden="true" />
+                      Students can see this subject.
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5 mt-px shrink-0 text-amber-600" aria-hidden="true" />
+                      {subjectStatus(newSubject) === 'draft'
+                        ? 'Hidden from students. Tap Make Active on the subject card when it is ready.'
+                        : 'Hidden from students. Tap Restore to Active on the subject card to show it again.'}
+                    </>
+                  )}
+                </p>
+              </div>
+
               <div className="bg-white dark:bg-surface-darkCard md:bg-transparent rounded-2xl md:rounded-none border border-slate-200/80 dark:border-slate-800 md:border-0 p-3.5 md:p-0 space-y-3.5 shadow-subtle md:shadow-none">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -2667,7 +2848,11 @@ export const TeacherCurriculum = () => {
                   type="submit"
                   className="flex-1 min-h-[2.75rem] py-2.5 rounded-xl bg-gradient-to-r from-[#0C4E5B] to-[#125B69] hover:from-[#0E5866] hover:to-[#156776] text-xs font-bold text-white shadow-md shadow-[#087F8C]/25 active:scale-95 transition-all"
                 >
-                  {editingSubjectId ? 'Update Subject' : 'Create Subject'}
+                  {editingSubjectId
+                    ? 'Update Subject'
+                    : subjectStatus(newSubject) === 'draft'
+                      ? 'Save as Draft'
+                      : 'Create Subject'}
                 </button>
               </div>
             </form>

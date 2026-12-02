@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { confirmDialog } from '../common/ConfirmDialog';
 import { QuestionSearchBox, Highlight, questionMatches } from '../common/QuestionSearch';
 import { BulkQuestionUploadModal } from '../curriculum/BulkQuestionUploadModal';
+import { CopyQuestionsButton } from '../common/CopyQuestionsButton';
 import { Modal, Toggle, QuestionLevelFilter, primaryBtn, secondaryBtn, inputCls, labelCls } from './MockTestUi';
 import { formatDuration } from '../../utils/mockTests';
 
@@ -236,6 +237,8 @@ export const MockTestQuestions = ({ testId, onBack }) => {
             </p>
           </div>
           <div className="flex gap-2 shrink-0">
+            {/* All of this test's questions as Bulk Upload text, ready to paste into another test or Word */}
+            <CopyQuestionsButton questions={questions} showCount={false} className={secondaryBtn} iconClassName="w-4 h-4" />
             <button type="button" onClick={() => setBulkOpen(true)} className={secondaryBtn}>
               <Upload className="w-4 h-4" /> Bulk Upload
             </button>
@@ -353,6 +356,7 @@ export const MockTestQuestions = ({ testId, onBack }) => {
         onClose={() => setBulkOpen(false)}
         subjectName={test.title}
         moduleName={`${test.title} · Day ${test.day}`}
+        existingQuestions={questions}
         onImport={handleBulkImport}
       />
     </div>

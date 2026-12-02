@@ -16,10 +16,13 @@ import {
   MinusCircle,
   Eye,
   EyeOff,
-  ChevronDown
+  ChevronDown,
+  Copy
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { confirmDialog } from '../common/ConfirmDialog';
+import { copyText } from '../../utils/clipboard';
+import { formatA4Questions } from './BulkQuestionUploadModal';
 import { Highlight, questionMatches } from '../common/QuestionSearch';
 import { groupQuestionsBySection, sectionDays, dayQuizSettings, dayLabelOf, isSectionQaHidden, isDayHidden } from '../../utils/curriculumSections';
 import { CurriculumSection } from './CurriculumSection';
@@ -389,10 +392,28 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
     setQaVisibility,
     updateDayQuizSettings,
     updateModule,
-    deleteSection
+    deleteSection,
+    showToast
   } = useApp();
 
   const { groups, unsorted } = groupQuestionsBySection(module);
+
+  // "Copy": a day's questions as bulk upload text, ready to paste into Bulk (here or in another module)
+  const [copiedKey, setCopiedKey] = React.useState(null);
+  const copyTimer = React.useRef(null);
+  React.useEffect(() => () => clearTimeout(copyTimer.current), []);
+  const handleCopyQuestions = async (key, questions, name) => {
+    const text = formatA4Questions(questions, (q) => getDifficultyMeta(q.difficulty).label);
+    if (!(await copyText(text))) {
+      showToast('Could not copy. Your browser blocked the clipboard.', 'warning');
+      return;
+    }
+    const n = questions.length;
+    showToast(`Copied ${n} ${n === 1 ? 'question' : 'questions'} from ${name} in bulk upload format`, 'success', 3000);
+    setCopiedKey(key);
+    clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopiedKey(null), 2000);
+  };
 
   // Same rule as Lesson Videos: the last section can only be deleted while it has questions.
   // Always asks first (Esc or a click outside the pop-up cancels).
@@ -686,6 +707,30 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                         <QuizSettingChips settings={settings} onChange={setDay} />
                       </div>
                       <div className="flex items-center gap-1.5 ml-auto">
+                        {questions.length > 0 && (() => {
+                          const copyKey = dayKeyOf(g.section.id, day);
+                          const copied = copiedKey === copyKey;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyQuestions(copyKey, questions, dayName)}
+                              title={`Copy all ${questions.length} questions of ${dayName} in bulk upload format`}
+                              aria-label={`Copy all ${questions.length} questions of ${dayName} in bulk upload format`}
+                              className={`${smallBtn} ${
+                                copied
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {copied ? (
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5 text-[#087F8C] dark:text-cyan-300" aria-hidden="true" />
+                              )}
+                              <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+                            </button>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => {

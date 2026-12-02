@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { resolveContactInfo, CONTACT_SETTING_ID, SOCIAL_LINKS } from '../utils/contactInfo';
 import { TEACHERS, STUDENTS, SUBJECTS } from '../data/initialData';
 import { QUESTIONS_BANK } from '../data/questionsData';
@@ -13,7 +13,9 @@ import {
   dayQuizSettings,
   SECTION_TABS,
   sectionInTab,
-  sectionsForTab
+  sectionsForTab,
+  SUBJECT_STATUSES,
+  isSubjectVisibleToStudents
 } from '../utils/curriculumSections';
 import { saveNoteFile, deleteNoteFiles, collectFileNoteIds } from '../utils/notesStorage';
 import { addDays, isLifetime, pickLatestApproved, endOfDate, formatDate } from '../utils/subscriptionUtils';
@@ -1722,6 +1724,26 @@ export const AppProvider = ({ children }) => {
     );
   };
 
+  /**
+   * Admin: move a subject between Active (students see it), Draft and Archived (both hidden from students).
+   * Stored on the subject: status + statusChangedAt.
+   */
+  const setSubjectStatus = (id, status) => {
+    if (!SUBJECT_STATUSES.includes(status)) return;
+    const subject = curriculumSubjects.find((s) => s.id === id);
+    if (!subject) return;
+    setCurriculumSubjects((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, status, statusChangedAt: new Date().toISOString() } : s))
+    );
+    const name = `"${subject.name || 'Subject'}"`;
+    const messages = {
+      active: `${name} is now active. Students can see it.`,
+      draft: `${name} moved to Draft. Students can't see it.`,
+      archived: `${name} archived. Students can't see it.`
+    };
+    showToast(messages[status], status === 'active' ? 'success' : 'info');
+  };
+
   const deleteSubject = async (id) => {
     const subject = curriculumSubjects.find((s) => s.id === id);
     if (!subject) return;
@@ -3064,6 +3086,12 @@ export const AppProvider = ({ children }) => {
     showToast('Exported assessment results CSV', 'success');
   };
 
+  // What students get as curriculumSubjects (the server already leaves the others out; this also covers no-server mode)
+  const studentVisibleSubjects = useMemo(
+    () => curriculumSubjects.filter(isSubjectVisibleToStudents),
+    [curriculumSubjects]
+  );
+
   return (
     <AppContext.Provider
       value={{
@@ -3136,7 +3164,8 @@ export const AppProvider = ({ children }) => {
         updateAdminModules,
         contentAccess,
         updateContentAccess,
-        curriculumSubjects,
+        // Students only ever see active subjects (drafts and archived ones are hidden)
+        curriculumSubjects: currentRole === 'student' ? studentVisibleSubjects : curriculumSubjects,
         curriculumAttempts,
         addSubject,
         updateSubject,
@@ -3155,6 +3184,7 @@ export const AppProvider = ({ children }) => {
         renameSectionDay,
     setQaVisibility,
     setSubjectPinnedForStudents,
+    setSubjectStatus,
     moveModule,
     reorderModules,
     deleteSubscription,

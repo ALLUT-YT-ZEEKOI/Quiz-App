@@ -252,6 +252,21 @@ export const isQuestionHiddenFromStudents = (module, q) => {
 };
 
 /**
+ * Subject status set by the admin:
+ * - 'active': students see it
+ * - 'draft': still being prepared, hidden from students
+ * - 'archived': retired, hidden from students (can be made active again)
+ * Subjects saved before statuses existed have none and count as active.
+ * Same rule as isSubjectVisibleToStudents in the backend's src/sync/collections.js.
+ */
+export const SUBJECT_STATUSES = ['active', 'draft', 'archived'];
+
+export const subjectStatus = (subject) =>
+  subject?.status === 'draft' || subject?.status === 'archived' ? subject.status : 'active';
+
+export const isSubjectVisibleToStudents = (subject) => !!subject && subjectStatus(subject) === 'active';
+
+/**
  * Subjects the admin pinned for students come first (newest pin first); the rest keep their order.
  */
 export const byStudentPin = (a, b) => {

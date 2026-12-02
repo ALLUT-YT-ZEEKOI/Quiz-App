@@ -2,7 +2,7 @@ import { Router, raw } from 'express';
 import { getDb, getNotesBucket, getScreenshotsBucket } from '../db.js';
 import { config } from '../config.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
-import { buildStudentContext } from '../sync/collections.js';
+import { buildStudentContext, isSubjectVisibleToStudents } from '../sync/collections.js';
 
 // Study-note files (PDF, slides, images...) stored in MongoDB GridFS, keyed by note id.
 export const filesRouter = Router();
@@ -65,7 +65,8 @@ filesRouter.get('/:noteId', async (req, res, next) => {
 
     if (req.user.role !== 'admin') {
       const subject = await getDb().collection('curriculum_subjects').findOne({ 'modules.notes.id': noteId, _deleted: { $ne: true } });
-      if (!subject) return res.status(404).json({ error: 'File not found' });
+      // Notes of draft / archived subjects are hidden from students
+      if (!subject || !isSubjectVisibleToStudents(subject)) return res.status(404).json({ error: 'File not found' });
       const isFree = !subject.price || Number(subject.price) === 0;
       if (!isFree) {
         const ctx = await buildStudentContext(req.user.studentId);
