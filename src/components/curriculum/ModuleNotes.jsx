@@ -31,9 +31,58 @@ import {
 } from 'lucide-react';
 import { getNoteFile, formatFileSize } from '../../utils/notesStorage';
 import { confirmDialog } from '../common/ConfirmDialog';
-import { parseDriveLink, DRIVE_KINDS } from '../../utils/driveLinks';
+import { parseDriveLink, drivePdfSource, DRIVE_KINDS } from '../../utils/driveLinks';
+import { api, API_URL, backendEnabled, getToken } from '../../api/client';
 
 const PdfNoteReader = lazy(() => import('./PdfNoteReader'));
+const readerFallback = <p role="status" className="p-4 text-center text-sm text-slate-500">Opening notes…</p>;
+
+// Drive notes in the app's own reader: pages, zoom and scrolling only, no Google controls.
+// Drive files load page by page through the server once it has told us their size.
+const DriveNoteReader = ({ source, title, zoom, studentView }) => {
+  const { driveId, resourceKey } = source;
+  const [size, setSize] = useState(driveId ? undefined : null); // undefined: asking; 0: failed
+  const [attempt, setAttempt] = useState(0);
+  const failMessage = studentView
+    ? 'These notes could not be opened. Check your internet connection and try again.'
+    : 'These notes could not be opened. In Google Drive, share the file as "Anyone with the link · Viewer". If it is shared, Google may be limiting downloads of this file for a while.';
+
+  useEffect(() => {
+    if (!driveId) return undefined;
+    if (!backendEnabled) {
+      setSize(0);
+      return undefined;
+    }
+    let cancelled = false;
+    setSize(undefined);
+    const query = resourceKey ? `?resourcekey=${encodeURIComponent(resourceKey)}` : '';
+    api(`/files/drive-size/${encodeURIComponent(driveId)}${query}`, { timeout: 15000 })
+      .then((r) => !cancelled && setSize(r.size || 0))
+      .catch(() => !cancelled && setSize(0));
+    return () => {
+      cancelled = true;
+    };
+  }, [driveId, resourceKey, attempt]);
+
+  if (size === undefined) return readerFallback;
+  if (size === 0) {
+    return (
+      <div role="alert" className="p-6 text-center text-sm text-slate-700 dark:text-slate-200">
+        <p>{failMessage}</p>
+        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="mt-2 rounded-lg bg-white px-3 py-1.5 font-bold text-slate-800 shadow-sm hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">Try again</button>
+      </div>
+    );
+  }
+  const url = driveId
+    ? `${API_URL}/files/drive/${encodeURIComponent(driveId)}${resourceKey ? `?resourcekey=${encodeURIComponent(resourceKey)}` : ''}`
+    : source.url;
+  return (
+    <Suspense fallback={readerFallback}>
+      <PdfNoteReader url={url} length={size || undefined} headers={driveId ? { Authorization: `Bearer ${getToken()}` } : undefined}
+        title={title} zoom={zoom} readOnly={studentView} failMessage={failMessage} />
+    </Suspense>
+  );
+};
 const readerButton = 'inline-flex h-10 min-w-10 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-teal-600 disabled:opacity-35 dark:text-slate-200 dark:hover:bg-slate-800';
 
 // =========================================================================
@@ -304,9 +353,9 @@ export const NotePreviewModal = ({ note, onClose, studentView = false }) => {
   if (!note) return null;
   const { label, Icon, tone } = getNoteKind(note);
   const drive = note.type === 'link' ? parseDriveLink(note.url) : null;
-  const restrictDrivePreview = studentView && drive && drive.kind !== 'folder';
+  const drivePdf = drivePdfSource(drive);
   const showPdfInline = note.type === 'file' && isPdf(note);
-  const zoomable = showPdfInline || (drive && drive.kind !== 'folder');
+  const zoomable = showPdfInline || !!drivePdf;
   const showImageInline = note.type === 'file' && isImage(note);
 
   // Portal to <body>: the page's animated wrappers use transforms, which would otherwise
@@ -376,26 +425,17 @@ export const NotePreviewModal = ({ note, onClose, studentView = false }) => {
               {note.description && (
                 <p className="max-h-[25%] shrink-0 overflow-y-auto break-words px-4 py-2 text-xs text-slate-500 dark:text-slate-400">{note.description}</p>
               )}
-              <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-                <div className="relative mx-auto h-full overflow-hidden" style={{ width: `${zoom}%` }}>
-                  <div className="absolute left-0 top-0 origin-top-left" style={{
-                    width: `${10000 / zoom}%`, height: `${10000 / zoom}%`, transform: `scale(${zoom / 100})`
-                  }}>
-                    <iframe
-                      src={drive.previewUrl}
-                      title={note.title}
-                      className="block h-full w-full border-0 bg-white"
-                      allow="autoplay"
-                      sandbox={restrictDrivePreview ? 'allow-scripts allow-same-origin' : undefined}
-                      referrerPolicy="no-referrer-when-downgrade"
-                    />
-                    {/* Scale the cover together with Drive's pop-out control. */}
-                    {restrictDrivePreview && drive.kind === 'file' && (
-                      <div className="absolute right-0 top-0 z-10 size-16 bg-[#202124]" aria-hidden="true" />
-                    )}
-                  </div>
-                </div>
-              </div>
+              {drivePdf ? (
+                <DriveNoteReader source={drivePdf} title={note.title} zoom={zoom} studentView={studentView} />
+              ) : (
+                // Folders: Google's file list (no single document to read here)
+                <iframe
+                  src={drive.previewUrl}
+                  title={note.title}
+                  className="block min-h-0 w-full flex-1 border-0 bg-white"
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
+              )}
               {!studentView && (
                 <p className="shrink-0 px-4 py-2 text-[11px] text-slate-400 border-t border-slate-200 dark:border-slate-800">
                   Not loading? Ask your instructor to share it as &ldquo;Anyone with the link&rdquo;.

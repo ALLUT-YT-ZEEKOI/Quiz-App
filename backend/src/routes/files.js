@@ -16,6 +16,88 @@ const deleteExisting = async (noteId) => {
   await Promise.all(files.map((f) => bucket.delete(f._id)));
 };
 
+// ---------------------------------------------------------------------------------------------
+// Google Drive notes, read in the app's own PDF reader so students never get Google's viewer
+// (its pop-out and Drive links lead to the original file, where it can be shared). Google refuses
+// these downloads to browsers on other sites, so the server fetches the pieces the reader asks for.
+// Each reply is at most MAX_DRIVE_PIECE, under Vercel's 4.5 MB response limit.
+// ---------------------------------------------------------------------------------------------
+
+const MAX_DRIVE_PIECE = 4 * 1024 * 1024;
+const driveNoteIds = new Map(); // Drive id -> time it was last found in a study note
+
+/** Only files linked from a study note can be read through the server. */
+const isDriveNoteFile = async (driveId) => {
+  if (Date.now() - (driveNoteIds.get(driveId) || 0) < 5 * 60 * 1000) return true;
+  const found = await getDb()
+    .collection('curriculum_subjects')
+    .countDocuments({ _deleted: { $ne: true }, 'modules.notes.url': { $regex: `[/=]${driveId}(?![\\w-])` } }, { limit: 1 });
+  if (found) driveNoteIds.set(driveId, Date.now());
+  return found > 0;
+};
+
+/** Checks the request; returns Google's download URL, or null after answering with an error. */
+const driveDownloadUrl = async (req, res) => {
+  const { driveId } = req.params;
+  const resourceKey = typeof req.query.resourcekey === 'string' ? req.query.resourcekey : '';
+  if (!/^[\w-]{10,200}$/.test(driveId) || (resourceKey && !/^[\w-]{1,200}$/.test(resourceKey))) {
+    res.status(400).json({ error: 'Invalid id' });
+    return null;
+  }
+  if (!(await isDriveNoteFile(driveId))) {
+    res.status(404).json({ error: 'File not found' });
+    return null;
+  }
+  const url = new URL('https://drive.usercontent.google.com/download');
+  url.search = new URLSearchParams({ id: driveId, export: 'download', confirm: 't', ...(resourceKey ? { resourcekey: resourceKey } : {}) });
+  return url;
+};
+
+const NOT_SHARED = 'Google Drive would not send this file. Share it as "Anyone with the link".';
+
+/** Size in bytes of a Drive note file (the reader needs it to load the file in pieces). */
+filesRouter.get('/drive-size/:driveId', async (req, res, next) => {
+  try {
+    const url = await driveDownloadUrl(req, res);
+    if (!url) return;
+    const google = await fetch(url, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(8000) });
+    await google.body?.cancel();
+    const size = Number(/\/(\d+)$/.exec(google.headers.get('content-range') || '')?.[1]);
+    if (google.status !== 206 || !size) return res.status(502).json({ error: NOT_SHARED });
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.json({ size });
+  } catch (err) {
+    if (err?.name === 'TimeoutError') return res.status(504).json({ error: 'Google Drive did not answer in time.' });
+    next(err);
+  }
+});
+
+/** One piece of a Drive note file: "Range: bytes=start-end" is required. */
+filesRouter.get('/drive/:driveId', async (req, res, next) => {
+  try {
+    const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range || '');
+    if (!range || Number(range[2]) < Number(range[1]) || Number(range[2]) - Number(range[1]) + 1 > MAX_DRIVE_PIECE) {
+      return res.status(416).json({ error: `Ask for a byte range of at most ${MAX_DRIVE_PIECE} bytes.` });
+    }
+    const url = await driveDownloadUrl(req, res);
+    if (!url) return;
+    const google = await fetch(url, { headers: { Range: req.headers.range }, signal: AbortSignal.timeout(25000) });
+    if (google.status !== 206) {
+      await google.body?.cancel();
+      return res.status(502).json({ error: NOT_SHARED });
+    }
+    const piece = Buffer.from(await google.arrayBuffer());
+    res.status(206);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Range', google.headers.get('content-range') || '');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.end(piece);
+  } catch (err) {
+    if (err?.name === 'TimeoutError') return res.status(504).json({ error: 'Google Drive did not answer in time.' });
+    next(err);
+  }
+});
+
 /** Payment screenshot of a subscription request: the admin, or the student who sent it. */
 filesRouter.get('/screenshots/:subscriptionId', async (req, res, next) => {
   try {

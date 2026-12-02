@@ -71,5 +71,22 @@ export const parseDriveLink = (raw) => {
   return null;
 };
 
+/**
+ * Where the app's own PDF reader loads a Drive note from, so students never see Google's viewer
+ * (whose pop-out, "Use the app" and Drive links lead to the original file).
+ * - Drive files: { driveId, resourceKey }. Google refuses them to browsers on other sites, so the
+ *   backend passes them on in pieces (/files/drive/:driveId).
+ * - Docs, Sheets, Slides: { url }, Google's PDF export, which other sites may load.
+ * - Folders have no PDF form: null.
+ */
+export const drivePdfSource = (drive) => {
+  if (!drive) return null;
+  if (drive.kind === 'file') {
+    return { driveId: drive.id, resourceKey: new URL(drive.previewUrl).searchParams.get('resourcekey') || '' };
+  }
+  const segment = { doc: 'document', sheet: 'spreadsheets', slides: 'presentation' }[drive.kind];
+  return segment ? { url: `https://docs.google.com/${segment}/d/${drive.id}/export?format=pdf` } : null;
+};
+
 /** True for a link note that points to Google Drive. */
 export const isDriveNote = (note) => note?.type === 'link' && Boolean(parseDriveLink(note.url));
