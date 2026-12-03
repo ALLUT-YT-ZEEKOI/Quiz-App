@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { QuestionSearchBox, SearchResultCard, questionMatches } from '../common/QuestionSearch';
 import { PageHero, Modal, primaryBtn, secondaryBtn } from './MockTestUi';
 import { formatDuration, groupByDay, getLocalSession, canStudentSeeMockTest, isPrivateMockTest } from '../../utils/mockTests';
+import { visibleMockQuestions } from '../../utils/questionLevels';
 
 export const StudentMockTests = ({ onStart, onViewResult }) => {
   const pins = useCardPins('mock');
@@ -101,7 +102,7 @@ export const StudentMockTests = ({ onStart, onViewResult }) => {
               const best = attempts.reduce((m, a) => Math.max(m, a.percentage || 0), 0);
               const inProgress = !!getLocalSession(test.id, currentUserId);
               const canRetake = attempts.length > 0 && test.allowRetest;
-              const qCount = (test.questions || []).length;
+              const qCount = visibleMockQuestions(test).length;
 
               return (
                 <article
@@ -205,7 +206,7 @@ export const StudentMockTests = ({ onStart, onViewResult }) => {
           <div className="space-y-3 text-sm text-slate-700 dark:text-slate-300">
             <div className="grid grid-cols-2 gap-2.5">
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-center">
-                <div className="text-xl font-extrabold text-slate-900 dark:text-white">{(confirming.questions || []).length}</div>
+                <div className="text-xl font-extrabold text-slate-900 dark:text-white">{visibleMockQuestions(confirming).length}</div>
                 <div className="text-[11px] font-semibold text-slate-500">Questions</div>
               </div>
               <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-center">

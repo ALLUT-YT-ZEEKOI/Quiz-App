@@ -2,11 +2,15 @@ import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
-export const QuestionLevelFilter = ({ questions, value, onChange, disableEmpty = false }) => {
+/**
+ * Level chips: All / Basic / Medium / Advanced with counts ("All" questions count in every level).
+ * hiddenLevels: levels the admin hid from students ({ hard: true }), left out of the chips.
+ */
+export const QuestionLevelFilter = ({ questions, value, onChange, disableEmpty = false, hiddenLevels = null }) => {
   const { difficultyLevels, matchesDifficulty } = useApp();
   const filters = [
     { id: 'All', label: 'All', count: questions.length },
-    ...difficultyLevels.map((level) => ({
+    ...difficultyLevels.filter((level) => !hiddenLevels?.[level.id]).map((level) => ({
       ...level,
       count: questions.filter((q) => matchesDifficulty(q.difficulty, level.id)).length
     }))

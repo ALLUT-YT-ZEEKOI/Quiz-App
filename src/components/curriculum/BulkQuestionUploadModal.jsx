@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { copyText } from '../../utils/clipboard';
+import { levelSolid } from '../common/LevelChips';
 import {
   X,
   FileText,
@@ -246,7 +247,8 @@ export const BulkQuestionUploadModal = ({
 }) => {
   const {
     difficultyLevels = [],
-    matchesDifficulty = () => false,
+    questionLevelOptions = difficultyLevels,
+    getDifficultyMeta = (v) => ({ id: v }),
     normalizeDifficulty = (v) => v || 'medium',
     getDifficultyLabel = (v) => v,
     showToast = () => {}
@@ -578,7 +580,7 @@ export const BulkQuestionUploadModal = ({
                     <div className="text-amber-600 dark:text-amber-400">
                       Difficulty: {levelLabels[1] || 'Medium'}{' '}
                       <span className="text-slate-400 font-normal">
-                        (Optional: {levelLabels.join(', ')})
+                        (Optional: {[...levelLabels, 'All'].join(', ')}. All = the question is in every level)
                       </span>
                     </div>
                     <div className="text-slate-400">Explanation: Brief notes <span className="font-normal">(Optional)</span></div>
@@ -690,20 +692,18 @@ export const BulkQuestionUploadModal = ({
 
                             {/* Difficulty Selector */}
                             <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[10px] font-bold">
-                              {difficultyLevels.map((lvl) => {
-                                const isSelected = matchesDifficulty(q.difficulty, lvl.id);
+                              {questionLevelOptions.map((lvl) => {
+                                const isSelected = getDifficultyMeta(q.difficulty).id === lvl.id;
                                 return (
                                   <button
                                     key={lvl.id}
                                     type="button"
                                     onClick={() => handleUpdateDifficulty(qIndex, lvl.id)}
+                                    aria-pressed={isSelected}
+                                    title={lvl.id === 'all' ? 'In every level: shows up whichever level a student picks' : undefined}
                                     className={`px-2 py-0.5 rounded-md transition-all ${
                                       isSelected
-                                        ? lvl.color === 'emerald'
-                                          ? 'bg-emerald-600 text-white'
-                                          : lvl.color === 'red'
-                                          ? 'bg-red-600 text-white'
-                                          : 'bg-amber-500 text-white'
+                                        ? levelSolid(lvl.color)
                                         : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-200'
                                     }`}
                                   >

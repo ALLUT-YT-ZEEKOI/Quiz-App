@@ -16,7 +16,8 @@ import {
   quizMarks,
   groupQuestionsBySection,
   groupVideosBySection,
-  byStudentPin
+  byStudentPin,
+  dayHiddenLevels
 } from '../../utils/curriculumSections';
 import { orderQuestions, orderOptions } from '../../utils/shuffle';
 import { SaveQuestionButton } from '../saved/SaveQuestionButton';
@@ -85,6 +86,7 @@ export const StudentCurriculum = () => {
     getDifficultyMeta,
     getDifficultyLabel,
     matchesDifficulty,
+    questionLevelOptions,
     contentAccess
   } = useApp();
 
@@ -892,7 +894,9 @@ export const StudentCurriculum = () => {
                 >
                   All
                 </button>
-                {difficultyLevels.map((lvl) => {
+                {difficultyLevels
+                  .filter((lvl) => !(quizTarget && !quizTarget.general && dayHiddenLevels(currentModule, quizTarget.sectionId, quizTarget.day)[lvl.id]))
+                  .map((lvl) => {
                   const isActive = quizDifficulty === lvl.label || quizDifficulty === lvl.id;
                   return (
                     <button
@@ -1758,11 +1762,12 @@ export const StudentCurriculum = () => {
                 // Questions per difficulty, for the bar
                 const levels =
                   access.questions && totalQuestions > 0
-                    ? difficultyLevels
+                    ? questionLevelOptions
                         .map((lvl) => ({
                           ...lvl,
-                          count: (mod.questions || []).filter((q) => matchesDifficulty(q.difficulty, lvl.id)).length,
-                          bar: lvl.id === 'easy' ? 'bg-emerald-500' : lvl.id === 'hard' ? 'bg-rose-500' : 'bg-amber-500'
+                          // Each question once, by its own level ("All" questions shown as All)
+                          count: (mod.questions || []).filter((q) => getDifficultyMeta(q.difficulty).id === lvl.id).length,
+                          bar: lvl.id === 'easy' ? 'bg-emerald-500' : lvl.id === 'hard' ? 'bg-rose-500' : lvl.id === 'all' ? 'bg-violet-500' : 'bg-amber-500'
                         }))
                         .filter((lvl) => lvl.count > 0)
                     : [];

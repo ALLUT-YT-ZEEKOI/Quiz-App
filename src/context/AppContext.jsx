@@ -23,6 +23,7 @@ import { hashPassword, verifyPassword } from '../utils/passwordHash';
 import { buildStudentFromRegistration, normalizePhone } from '../utils/studentRegistration';
 import { formatRollNumber, normalizeRollInput, rollSeq } from '../utils/rollNumbers';
 import { buildSavedQuestion, savedIdFor } from '../utils/savedQuestions';
+import { ALL_LEVEL_ID, isAllLevelWord, visibleMockQuestions } from '../utils/questionLevels';
 import { api, backendEnabled, getToken, setToken, clearToken, setUnauthorizedHandler } from '../api/client';
 import { SyncManager } from '../api/syncManager';
 import {
@@ -56,6 +57,12 @@ export const DEFAULT_DIFFICULTY_LEVELS = [
   { id: 'medium', label: 'Medium', color: 'amber', dot: '🟡' },
   { id: 'hard', label: 'Advanced', color: 'red', dot: '🔴' }
 ];
+
+/**
+ * "All": a question that belongs to every level (shows up whichever level a student picks).
+ * Stored as difficulty 'all'. See src/utils/questionLevels.js.
+ */
+export const ALL_LEVEL = { id: ALL_LEVEL_ID, label: 'All', color: 'violet', dot: '🟣' };
 
 const CURRENT_DATA_VERSION = 'cohesiontech_v5_clean_production_empty';
 
@@ -885,7 +892,7 @@ export const AppProvider = ({ children }) => {
           clockOffsetMs: Date.parse(res.serverTime) - Date.now()
         };
         saveLocalMockSession(testId, studentId, session);
-        setActiveMockTest({ test, session });
+        setActiveMockTest({ test: { ...test, questions: visibleMockQuestions(test) }, session });
         return true;
       } catch (err) {
         // Refused (e.g. finished on another device): drop any stale "in progress" marker here
@@ -901,7 +908,7 @@ export const AppProvider = ({ children }) => {
         showToast('This mock test is not available.', 'warning');
         return false;
       }
-      if (!(test.questions || []).length) {
+      if (!visibleMockQuestions(test).length) {
         showToast('This mock test has no questions yet.', 'warning');
         return false;
       }
@@ -919,7 +926,7 @@ export const AppProvider = ({ children }) => {
       };
       saveLocalMockSession(testId, studentId, session);
     }
-    setActiveMockTest({ test, session });
+    setActiveMockTest({ test: { ...test, questions: visibleMockQuestions(test) }, session });
     return true;
   };
 
@@ -1037,6 +1044,11 @@ export const AppProvider = ({ children }) => {
     if (!difficultyValue) return fallback;
     const val = String(difficultyValue).trim().toLowerCase();
 
+    // 0) "All" (every level), unless the admin named a tier "All"
+    if (val === ALL_LEVEL_ID || (isAllLevelWord(val) && !levels.some((l) => String(l?.label || '').toLowerCase() === val))) {
+      return ALL_LEVEL;
+    }
+
     // 1) Exact id
     const byId = levels.find((lvl) => lvl?.id === val);
     if (byId) return byId;
@@ -1066,12 +1078,19 @@ export const AppProvider = ({ children }) => {
   /** Canonical id (easy | medium | hard) for storage — keeps filters correct after label renames. */
   const normalizeDifficulty = (difficultyValue) => getDifficultyMeta(difficultyValue).id;
 
+  /** True when a question is in the filter's level. 'All' filters match everything; "All" questions match every level. */
   const matchesDifficulty = (questionDifficulty, filterValue) => {
-    if (!filterValue || filterValue === 'All') return true;
+    if (!filterValue || String(filterValue).toLowerCase() === ALL_LEVEL_ID) return true;
     const qMeta = getDifficultyMeta(questionDifficulty);
-    const filterMeta = getDifficultyMeta(filterValue);
-    return qMeta.id === filterMeta.id;
+    if (qMeta.id === ALL_LEVEL_ID) return true;
+    return qMeta.id === getDifficultyMeta(filterValue).id;
   };
+
+  /** Levels an admin can give a question: the three tiers, then "All". */
+  const questionLevelOptions = [
+    ...(Array.isArray(difficultyLevels) && difficultyLevels.length >= 3 ? difficultyLevels : DEFAULT_DIFFICULTY_LEVELS),
+    ALL_LEVEL
+  ];
 
   // Toast Notification state
   const [toasts, setToasts] = useState([]);
@@ -2025,6 +2044,34 @@ export const AppProvider = ({ children }) => {
     );
   };
 
+  /**
+   * Admin shows or hides one level (easy / medium / hard) of a section's day from students.
+   * Stored as section.hiddenLevels["2"] = { hard: true }.
+   */
+  const setDayLevelVisibility = (subjectId, moduleId, sectionId, day, levelId, visible) => {
+    const dayKey = String(Number(day) || 1);
+    let name = '';
+    mapModule(subjectId, moduleId, (m) => ({
+      ...m,
+      sections: (m.sections || []).map((sec) => {
+        if (sec.id !== sectionId) return sec;
+        name = `${sec.title || 'Section'} · ${String(sec.dayLabels?.[dayKey] || '').trim() || `Day ${dayKey}`}`;
+        const dayLevels = { ...(sec.hiddenLevels?.[dayKey] || {}) };
+        if (visible) delete dayLevels[levelId];
+        else dayLevels[levelId] = true;
+        const hiddenLevels = { ...(sec.hiddenLevels || {}) };
+        if (Object.keys(dayLevels).length) hiddenLevels[dayKey] = dayLevels;
+        else delete hiddenLevels[dayKey];
+        return { ...sec, hiddenLevels };
+      })
+    }));
+    const label = getDifficultyLabel(levelId);
+    showToast(
+      visible ? `${label} questions of ${name} visible to students` : `${label} questions of ${name} hidden from students`,
+      visible ? 'success' : 'info'
+    );
+  };
+
   /** Removes one day of a section: its questions become unsorted, later days move up by one. */
   const removeSectionDay = (subjectId, moduleId, sectionId, day) => {
     mapModule(subjectId, moduleId, (m) => {
@@ -2058,7 +2105,15 @@ export const AppProvider = ({ children }) => {
             if (d === day || !oldHidden[k]) return;
             nextHidden[String(d > day ? d - 1 : d)] = true;
           });
-          return { ...sec, days: count - 1, daySettings: nextSettings, dayLabels: nextLabels, hiddenDays: nextHidden };
+          // Hidden levels move up too
+          const oldLevels = sec.hiddenLevels || {};
+          const nextLevels = {};
+          Object.keys(oldLevels).forEach((k) => {
+            const d = Number(k);
+            if (d === day) return;
+            nextLevels[String(d > day ? d - 1 : d)] = oldLevels[k];
+          });
+          return { ...sec, days: count - 1, daySettings: nextSettings, dayLabels: nextLabels, hiddenDays: nextHidden, hiddenLevels: nextLevels };
         }),
         questions: (m.questions || []).map((q) => {
           if (q.sectionId !== sectionId) return q;
@@ -3183,6 +3238,7 @@ export const AppProvider = ({ children }) => {
         updateSection,
         renameSectionDay,
     setQaVisibility,
+    setDayLevelVisibility,
     setSubjectPinnedForStudents,
     setSubjectStatus,
     moveModule,
@@ -3248,6 +3304,7 @@ export const AppProvider = ({ children }) => {
         getDifficultyLabel,
         normalizeDifficulty,
         matchesDifficulty,
+        questionLevelOptions,
         examinations,
         setExaminations,
         examAttempts,

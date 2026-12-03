@@ -24,18 +24,14 @@ import { confirmDialog } from '../common/ConfirmDialog';
 import { copyText } from '../../utils/clipboard';
 import { formatA4Questions } from './BulkQuestionUploadModal';
 import { Highlight, questionMatches } from '../common/QuestionSearch';
-import { groupQuestionsBySection, sectionDays, dayQuizSettings, dayLabelOf, isSectionQaHidden, isDayHidden } from '../../utils/curriculumSections';
+import { groupQuestionsBySection, sectionDays, dayQuizSettings, dayLabelOf, isSectionQaHidden, isDayHidden, dayHiddenLevels } from '../../utils/curriculumSections';
+import { isQuestionLevelHidden, ALL_LEVEL_ID } from '../../utils/questionLevels';
+import { levelTone, LevelFilterMenu, LevelVisibilityMenu } from '../common/LevelChips';
 import { CurriculumSection } from './CurriculumSection';
 
-const levelTone = (color) =>
-  color === 'emerald'
-    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
-    : color === 'red'
-    ? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300 border-red-200 dark:border-red-800/60'
-    : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800/60';
 
 const smallBtn =
-  'px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors whitespace-nowrap';
+  'h-8 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border transition-colors whitespace-nowrap';
 
 /**
  * One-tap permission chips on the Day row: tap to flip, no panel.
@@ -381,15 +377,15 @@ const QuizSettingChips = ({ settings, onChange }) => {
  */
 export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', search = '', onAdd, onBulk, onEdit, onEditSection }) => {
   const {
-    difficultyLevels,
     getDifficultyMeta,
-    matchesDifficulty,
     deleteCurriculumQuestion,
     moveCurriculumQuestion,
     addSectionDay,
     removeSectionDay,
     renameSectionDay,
     setQaVisibility,
+    setDayLevelVisibility,
+    questionLevelOptions,
     updateDayQuizSettings,
     updateModule,
     deleteSection,
@@ -440,8 +436,11 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
       else next.delete(dayKeyOf(sectionId, day));
       return next;
     });
-  const show = (q) =>
-    (levelFilter === 'All' || matchesDifficulty(q.difficulty, levelFilter)) && questionMatches(q, search);
+  // Admin filters are exact: "Basic" lists the Basic questions; questions marked All have their own filter
+  const isLevel = (q, level) => level === 'All' || getDifficultyMeta(q.difficulty).id === getDifficultyMeta(level).id;
+  const show = (q) => isLevel(q, levelFilter) && questionMatches(q, search);
+  // Each day's own Filter menu: 'All' or a level id
+  const [dayFilters, setDayFilters] = React.useState({});
 
   // "Section 1 · Day 2" choices for moving a question
   const targets = groups.flatMap((g) =>
@@ -451,15 +450,20 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
     }))
   );
 
+  // Questions of each level in a day, counted by their own level ("All" questions counted once, as All)
   const levelCounts = (questions) =>
-    difficultyLevels
-      .map((lvl) => ({ ...lvl, count: questions.filter((q) => matchesDifficulty(q.difficulty, lvl.id)).length }))
-      .filter((l) => l.count > 0);
+    questionLevelOptions.map((lvl) => ({
+      ...lvl,
+      count: questions.filter((q) => getDifficultyMeta(q.difficulty).id === lvl.id).length
+    }));
 
-  const QuestionCard = ({ q, number, movable, current }) => {
+  const QuestionCard = ({ q, number, movable, current, levelHidden = false }) => {
     const meta = getDifficultyMeta(q.difficulty);
     return (
-      <div className="bg-white dark:bg-surface-darkCard rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-2xs hover:border-[#20B8C7]/50 transition-all flex flex-col">
+      <div
+        title={levelHidden ? `${meta.label} questions are hidden from students in this day` : undefined}
+        className={`${levelHidden ? 'opacity-50 ' : ''}bg-white dark:bg-surface-darkCard rounded-2xl border border-slate-200/80 dark:border-slate-800 p-3.5 shadow-2xs hover:border-[#20B8C7]/50 transition-all flex flex-col`}
+      >
         <div className="flex items-center justify-between gap-2 mb-2">
           <div className="flex items-center gap-1.5">
             <span className="px-1.5 h-5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center font-black text-[11px] shrink-0 font-mono">
@@ -577,8 +581,9 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
         return (
           <CurriculumSection
             key={g.section.id}
-            className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/30 overflow-hidden"
-            headerClassName="bg-white dark:bg-surface-darkCard"
+            // Not overflow-hidden: the Day row's menus (Filter, Levels, Timer …) open below it
+            className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/30"
+            headerClassName="bg-white dark:bg-surface-darkCard rounded-t-2xl [&:has(+[hidden])]:rounded-b-2xl"
             title={g.section.title}
             summary={`${g.days.length} ${g.days.length === 1 ? 'day' : 'days'} • ${sectionTotal} ${sectionTotal === 1 ? 'question' : 'questions'}${
               sectionHidden ? ' • Hidden from students' : hiddenDayCount ? ` • ${hiddenDayCount} ${hiddenDayCount === 1 ? 'day' : 'days'} hidden` : ''
@@ -632,9 +637,17 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
 
             <div className="p-2.5 sm:p-4 space-y-2.5">
               {g.days.map(({ day, questions }) => {
-                const shown = questions.filter(show);
+                const dayFilter = dayFilters[dayKeyOf(g.section.id, day)] || 'All';
+                const shown = questions.filter((q) => show(q) && isLevel(q, dayFilter));
                 if (searching && shown.length === 0) return null;
                 const counts = levelCounts(questions);
+                const hiddenLevels = dayHiddenLevels(module, g.section.id, day);
+                const allCount = counts.find((c) => c.id === ALL_LEVEL_ID)?.count || 0;
+                const tierCounts = counts.filter((c) => c.id !== ALL_LEVEL_ID);
+                const setDayFilter = (v) => {
+                  setDayFilters((prev) => ({ ...prev, [dayKeyOf(g.section.id, day)]: v }));
+                  if (v !== 'All') setDayOpen(g.section.id, day, true);
+                };
                 const settings = dayQuizSettings(module, g.section.id, day);
                 const setDay = (fields) =>
                   updateDayQuizSettings(subject.id, module.id, g.section.id, day, fields);
@@ -651,7 +664,7 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                     }`}
                   >
                     <div
-                      className={`flex items-center justify-between gap-2 flex-wrap p-2 sm:p-2.5 ${!searching ? 'cursor-pointer' : ''} ${
+                      className={`p-2 sm:p-2.5 space-y-2 ${!searching ? 'cursor-pointer' : ''} ${
                         dayOpen ? 'border-b border-slate-100 dark:border-slate-800' : ''
                       }`}
                       // A click on the row's empty space opens / closes the day too
@@ -659,6 +672,7 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                         if (!searching && e.target === e.currentTarget) setDayOpen(g.section.id, day, !dayOpen);
                       }}
                     >
+                      {/* Row 1: the day, who sees it, filter / levels, open-close */}
                       <div
                         className="flex items-center gap-2 flex-wrap min-w-0"
                         onClick={(e) => {
@@ -695,18 +709,53 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                           lockedBy={sectionHidden ? g.section.title : null}
                           onChange={(v) => setQaVisibility(subject.id, module.id, g.section.id, day, v)}
                         />
-                        {counts.length === 0 ? (
+                        {questions.length === 0 ? (
                           <span className="text-[11px] text-slate-400">No questions yet</span>
                         ) : (
-                          counts.map((c) => (
-                            <span key={c.id} className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${levelTone(c.color)}`}>
-                              {c.count} {c.label}
-                            </span>
-                          ))
+                          <>
+                            <LevelFilterMenu options={counts} total={questions.length} value={dayFilter} onChange={setDayFilter} />
+                            <LevelVisibilityMenu
+                              levels={tierCounts}
+                              hidden={hiddenLevels}
+                              allCount={allCount}
+                              locked={sectionHidden ? `Hidden with ${g.section.title}` : dayHidden ? `Hidden with ${dayName}` : null}
+                              onToggle={(lvl, visible) => setDayLevelVisibility(subject.id, module.id, g.section.id, day, lvl.id, visible)}
+                            />
+                          </>
                         )}
-                        <QuizSettingChips settings={settings} onChange={setDay} />
+                        {!searching && (
+                          <button
+                            type="button"
+                            onClick={() => setDayOpen(g.section.id, day, !dayOpen)}
+                            aria-expanded={dayOpen}
+                            aria-label={`${dayOpen ? 'Hide' : 'View'} ${dayName} questions`}
+                            className={`ml-auto h-8 pl-3 pr-2 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+                              dayOpen
+                                ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70'
+                                : 'bg-[#E6F4F6] dark:bg-[#0E353E] border-[#087F8C]/40 text-[#0C4E5B] dark:text-cyan-300 hover:bg-[#d4eef1]'
+                            }`}
+                          >
+                            <span className="whitespace-nowrap">
+                              {dayOpen ? 'Hide' : 'View'}
+                              <span className="hidden sm:inline"> questions</span>
+                              <span className="ml-1 px-1.5 py-px rounded-md bg-white/80 dark:bg-slate-900/60 text-[10px]">{questions.length}</span>
+                            </span>
+                            <ChevronDown
+                              strokeWidth={2.5}
+                              className={`w-4 h-4 transition-transform motion-reduce:transition-none ${dayOpen ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+                        )}
                       </div>
-                      <div className="flex items-center gap-1.5 ml-auto">
+                      {/* Row 2: quiz settings, then the admin's actions (same left / right edges as row 1) */}
+                      <div
+                        className={`flex items-center gap-1.5 flex-wrap ${!searching ? 'sm:pl-10' : ''}`}
+                        onClick={(e) => {
+                          if (!searching && e.target === e.currentTarget) setDayOpen(g.section.id, day, !dayOpen);
+                        }}
+                      >
+                        <QuizSettingChips settings={settings} onChange={setDay} />
+                        <div className="flex items-center gap-1.5 ml-auto">
                         {questions.length > 0 && (() => {
                           const copyKey = dayKeyOf(g.section.id, day);
                           const copied = copiedKey === copyKey;
@@ -774,29 +823,7 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                             <X className="w-3.5 h-3.5" />
                           </button>
                         )}
-                        {!searching && (
-                          <button
-                            type="button"
-                            onClick={() => setDayOpen(g.section.id, day, !dayOpen)}
-                            aria-expanded={dayOpen}
-                            aria-label={`${dayOpen ? 'Hide' : 'View'} ${dayName} questions`}
-                            className={`h-8 pl-3 pr-2 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors ${
-                              dayOpen
-                                ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70'
-                                : 'bg-[#E6F4F6] dark:bg-[#0E353E] border-[#087F8C]/40 text-[#0C4E5B] dark:text-cyan-300 hover:bg-[#d4eef1]'
-                            }`}
-                          >
-                            <span className="whitespace-nowrap">
-                              {dayOpen ? 'Hide' : 'View'}
-                              <span className="hidden sm:inline"> questions</span>
-                              <span className="ml-1 px-1.5 py-px rounded-md bg-white/80 dark:bg-slate-900/60 text-[10px]">{questions.length}</span>
-                            </span>
-                            <ChevronDown
-                              strokeWidth={2.5}
-                              className={`w-4 h-4 transition-transform motion-reduce:transition-none ${dayOpen ? 'rotate-180' : ''}`}
-                            />
-                          </button>
-                        )}
+                        </div>
                       </div>
                     </div>
                     {dayOpen && (
@@ -804,11 +831,25 @@ export const ModuleQuestionsBoard = ({ subject, module, levelFilter = 'All', sea
                     {shown.length > 0 ? (
                       <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 ${dayHidden || sectionHidden ? 'opacity-60' : ''}`}>
                         {shown.map((q, i) => (
-                          <QuestionCard key={q.id} q={q} number={i + 1} movable current={`${g.section.id}|${day}`} />
+                          <QuestionCard
+                            key={q.id}
+                            q={q}
+                            number={i + 1}
+                            movable
+                            current={`${g.section.id}|${day}`}
+                            levelHidden={isQuestionLevelHidden(hiddenLevels, q)}
+                          />
                         ))}
                       </div>
                     ) : questions.length > 0 ? (
-                      <p className="text-[11px] text-slate-400 px-1">No {levelFilter} questions in {dayName}.</p>
+                      <p className="text-[11px] text-slate-400 px-1">
+                        No {[levelFilter, dayFilter].filter((f) => f !== 'All').map((f) => (f === ALL_LEVEL_ID ? 'All-marked' : getDifficultyMeta(f).label)).join(' / ')} questions in {dayName}.{' '}
+                        {dayFilter !== 'All' && (
+                          <button type="button" onClick={() => setDayFilter('All')} className="font-bold text-[#087F8C] dark:text-cyan-300 hover:underline">
+                            Show all questions
+                          </button>
+                        )}
+                      </p>
                     ) : (
                       <button
                         type="button"

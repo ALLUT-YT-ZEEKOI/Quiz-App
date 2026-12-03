@@ -1,11 +1,14 @@
 // Shared helpers for the Mock Tests module.
 
+import { visibleMockQuestions } from './questionLevels';
+
 /**
  * Scores a mock test attempt (used when running without the backend; the server has the same
  * logic in backend/src/services/scoring.js). `answers` maps questionId -> option index.
  */
 export const scoreMockTest = (test, answers) => {
-  const questions = test?.questions || [];
+  // Only the questions students were shown count (levels the admin hid are left out)
+  const questions = visibleMockQuestions(test);
   const picked = answers && typeof answers === 'object' ? answers : {};
   let correctCount = 0;
   let incorrectCount = 0;

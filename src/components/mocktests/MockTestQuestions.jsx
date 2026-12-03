@@ -5,22 +5,18 @@ import { confirmDialog } from '../common/ConfirmDialog';
 import { QuestionSearchBox, Highlight, questionMatches } from '../common/QuestionSearch';
 import { BulkQuestionUploadModal } from '../curriculum/BulkQuestionUploadModal';
 import { CopyQuestionsButton } from '../common/CopyQuestionsButton';
-import { Modal, Toggle, QuestionLevelFilter, primaryBtn, secondaryBtn, inputCls, labelCls } from './MockTestUi';
+import { Modal, Toggle, primaryBtn, secondaryBtn, inputCls, labelCls } from './MockTestUi';
 import { formatDuration } from '../../utils/mockTests';
+import { isQuestionLevelHidden, visibleMockQuestions, ALL_LEVEL_ID } from '../../utils/questionLevels';
+import { levelTone, LevelFilterMenu, LevelVisibilityMenu } from '../common/LevelChips';
 
 const LETTERS = ['A', 'B', 'C', 'D'];
-const levelTone = (color) =>
-  color === 'emerald'
-    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
-    : color === 'red'
-    ? 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300 border-red-200 dark:border-red-800/60'
-    : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800/60';
 
 const newQuestionId = () => `MQ-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 /** Add or edit one question. */
 const QuestionFormModal = ({ open, onClose, onSave, question }) => {
-  const { difficultyLevels, getDifficultyMeta, normalizeDifficulty } = useApp();
+  const { questionLevelOptions, getDifficultyMeta, normalizeDifficulty } = useApp();
   const [level, setLevel] = useState('medium');
   const [text, setText] = useState('');
   const [options, setOptions] = useState(['', '', '', '']);
@@ -84,8 +80,8 @@ const QuestionFormModal = ({ open, onClose, onSave, question }) => {
       <div className="space-y-4">
         <div>
           <span className={labelCls}>Level</span>
-          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Question level">
-            {difficultyLevels.map((lvl) => {
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="group" aria-label="Question level">
+            {questionLevelOptions.map((lvl) => {
               const active = getDifficultyMeta(level).id === lvl.id;
               return (
                 <button
@@ -93,6 +89,7 @@ const QuestionFormModal = ({ open, onClose, onSave, question }) => {
                   type="button"
                   onClick={() => setLevel(lvl.id)}
                   aria-pressed={active}
+                  title={lvl.id === ALL_LEVEL_ID ? 'In every level: shows up whichever level a student picks' : undefined}
                   className={`py-2 rounded-xl text-xs font-bold border transition-colors ${
                     active ? levelTone(lvl.color) + ' ring-2 ring-offset-1 ring-current/20' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                   }`}
@@ -151,8 +148,8 @@ export const MockTestQuestions = ({ testId, onBack }) => {
     updateMockTest,
     showToast,
     getDifficultyMeta,
-    matchesDifficulty,
-    normalizeDifficulty
+    normalizeDifficulty,
+    questionLevelOptions
   } = useApp();
   const [levelFilter, setLevelFilter] = useState('All'); // 'All' or a level id
   const test = mockTests.find((t) => t.id === testId);
@@ -171,6 +168,27 @@ export const MockTestQuestions = ({ testId, onBack }) => {
   }
 
   const questions = test.questions || [];
+  const hiddenLevels = test.hiddenLevels || {};
+  const shownToStudents = visibleMockQuestions(test).length;
+  // Each level's own questions ("All" questions counted once, as All)
+  const levelCounts = questionLevelOptions.map((lvl) => ({
+    ...lvl,
+    count: questions.filter((q) => getDifficultyMeta(q.difficulty).id === lvl.id).length
+  }));
+  const allCount = levelCounts.find((c) => c.id === ALL_LEVEL_ID)?.count || 0;
+  const tierCounts = levelCounts.filter((c) => c.id !== ALL_LEVEL_ID);
+  // Admin filter is exact: "Basic" lists the Basic questions; questions marked All have their own entry
+  const inFilter = (q) => levelFilter === 'All' || getDifficultyMeta(q.difficulty).id === levelFilter;
+  const setLevelVisible = (level, visible) => {
+    const next = { ...hiddenLevels };
+    if (visible) delete next[level.id];
+    else next[level.id] = true;
+    updateMockTest(test.id, { hiddenLevels: next });
+    showToast(
+      visible ? `${level.label} questions of "${test.title}" visible to students` : `${level.label} questions of "${test.title}" hidden from students`,
+      visible ? 'success' : 'info'
+    );
+  };
 
   const setQuestions = (next) => {
     const fields = { questions: next };
@@ -279,14 +297,30 @@ export const MockTestQuestions = ({ testId, onBack }) => {
           count={search.trim() ? questions.filter((q) => questionMatches(q, search)).length : undefined}
           placeholder="Search this test's questions, e.g. standard"
         />
-        {/* Level filter: All / Basic / Medium / Advanced, with counts */}
-        <QuestionLevelFilter questions={questions} value={levelFilter} onChange={setLevelFilter} />
+        {/* Filter by level, and which levels students see */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <LevelFilterMenu options={levelCounts} total={questions.length} value={levelFilter} onChange={setLevelFilter} />
+          <LevelVisibilityMenu
+            levels={tierCounts}
+            hidden={hiddenLevels}
+            allCount={allCount}
+            onToggle={(lvl, visible) => setLevelVisible(lvl, visible)}
+          />
+          {shownToStudents < questions.length && (
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              Students get {shownToStudents} of {questions.length} questions.
+            </span>
+          )}
+        </div>
         {search.trim() && !questions.some((q) => questionMatches(q, search)) && (
           <p className="p-6 text-center text-xs text-slate-400">No question in this test contains &ldquo;{search.trim()}&rdquo;.</p>
         )}
         <ol className="space-y-3">
-          {questions.map((q, idx) => !questionMatches(q, search) || (levelFilter !== 'All' && !matchesDifficulty(q.difficulty, levelFilter)) ? null : (
-            <li key={q.id} className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-subtle">
+          {questions.map((q, idx) => !questionMatches(q, search) || !inFilter(q) ? null : (
+            <li
+              key={q.id}
+              title={isQuestionLevelHidden(hiddenLevels, q) ? `${getDifficultyMeta(q.difficulty).label} questions are hidden from students` : undefined}
+              className={`${isQuestionLevelHidden(hiddenLevels, q) ? 'opacity-50 ' : ''}p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-subtle`}>
               <div className="flex items-start justify-between gap-3">
                 <p className="text-sm font-bold text-slate-900 dark:text-white leading-relaxed">
                   <span className="text-[#087F8C] dark:text-teal-300 mr-1.5">Q{idx + 1}.</span>

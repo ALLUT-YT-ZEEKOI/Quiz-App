@@ -8,6 +8,7 @@ import { PageHeader } from '../common/PageHeader';
 import { ReorderGrid } from '../common/ReorderGrid';
 import { ModuleMoveButton, ModuleReorderList } from './ModuleOrdering';
 import { confirmDialog } from '../common/ConfirmDialog';
+import { levelSolid } from '../common/LevelChips';
 import {
   BookOpen,
   Plus,
@@ -152,7 +153,7 @@ export const TeacherCurriculum = () => {
     difficultyLevels,
     getDifficultyMeta,
     getDifficultyLabel,
-    matchesDifficulty
+    questionLevelOptions
   } = useApp();
 
   // Navigation hierarchy: null = Subjects list; object = selected subject
@@ -632,9 +633,11 @@ export const TeacherCurriculum = () => {
     const filteredQuestions =
       questionDifficultyFilter === 'All'
         ? currentModule.questions || []
-        : (currentModule.questions || []).filter((q) =>
-            matchesDifficulty(q.difficulty, questionDifficultyFilter)
+        : (currentModule.questions || []).filter(
+            // Exact level: questions marked All have their own filter chip
+            (q) => getDifficultyMeta(q.difficulty).id === getDifficultyMeta(questionDifficultyFilter).id
           );
+    const markedAllCount = (currentModule.questions || []).filter((q) => getDifficultyMeta(q.difficulty).id === 'all').length;
 
     // Videos, Notes and Q&A each have their own sections; these buttons add one to the open tab.
     const tabSectionCount = sectionsForTab(
@@ -1153,6 +1156,21 @@ export const TeacherCurriculum = () => {
                     </div>
                   );
                 })}
+                {(markedAllCount > 0 || questionDifficultyFilter === 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => setQuestionDifficultyFilter('all')}
+                    title="Questions marked All (they show in every level for students)"
+                    className={`px-2.5 sm:px-3 py-1.5 rounded-xl transition-all shrink-0 flex items-center gap-1 sm:gap-1.5 ${
+                      questionDifficultyFilter === 'all'
+                        ? 'bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 shadow-2xs'
+                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <span>🟣</span>
+                    <span>Marked All</span>
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-2">
@@ -1625,21 +1643,19 @@ export const TeacherCurriculum = () => {
                       <span>Edit Mode Labels</span>
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {difficultyLevels.map((lvl) => {
-                      const isSelected = matchesDifficulty(newQuestion.difficulty, lvl.id);
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {questionLevelOptions.map((lvl) => {
+                      const isSelected = getDifficultyMeta(newQuestion.difficulty).id === lvl.id;
                       return (
                         <button
                           type="button"
                           key={lvl.id}
                           onClick={() => setNewQuestion({ ...newQuestion, difficulty: lvl.id })}
+                          aria-pressed={isSelected}
+                          title={lvl.id === 'all' ? 'In every level: shows up whichever level a student picks' : undefined}
                           className={`py-2 px-3 rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
                             isSelected
-                              ? lvl.color === 'emerald'
-                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                                : lvl.color === 'red'
-                                ? 'bg-red-600 text-white border-red-600 shadow-sm'
-                                : 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                              ? `${levelSolid(lvl.color)} shadow-sm`
                               : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                           }`}
                         >

@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { Lock, Award, CalendarDays, Layers, PlayCircle, RotateCcw, CheckCircle2, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { groupQuestionsBySection, testKeyOf, dayQuizSettings, testLabelOf, dayLabelOf, isSortedQuestion } from '../../utils/curriculumSections';
+import { groupQuestionsBySection, testKeyOf, dayQuizSettings, testLabelOf, dayLabelOf, isSortedQuestion, dayHiddenLevels } from '../../utils/curriculumSections';
 import { QuestionSearchBox, SearchResultCard, questionMatches } from '../common/QuestionSearch';
 
 // Colours per level (by the level's colour, so renamed levels keep theirs)
 const LEVEL_TONE = {
   emerald: { bar: 'bg-emerald-500', dot: 'bg-emerald-500', btn: 'border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40' },
   amber: { bar: 'bg-amber-500', dot: 'bg-amber-500', btn: 'border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40' },
-  red: { bar: 'bg-rose-500', dot: 'bg-rose-500', btn: 'border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40' }
+  red: { bar: 'bg-rose-500', dot: 'bg-rose-500', btn: 'border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40' },
+  violet: { bar: 'bg-violet-500', dot: 'bg-violet-500', btn: 'border-violet-200 dark:border-violet-800/60 text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/40' }
 };
 const toneOf = (color) => LEVEL_TONE[color] || LEVEL_TONE.amber;
 
@@ -37,7 +38,7 @@ const ScoreRing = ({ pct }) => {
  * onStart(target, level), onViewResults(target) (left out when the admin hides Results)
  */
 export const StudentQuizPicker = ({ module, myAttempts = [], onStart, onViewResults }) => {
-  const { difficultyLevels, matchesDifficulty, getDifficultyLabel } = useApp();
+  const { difficultyLevels, matchesDifficulty, getDifficultyLabel, getDifficultyMeta, questionLevelOptions } = useApp();
   const { groups, unsorted } = groupQuestionsBySection(module);
   // Search the module's practice questions by a word (answers stay hidden until "Show answer")
   const [search, setSearch] = useState('');
@@ -64,7 +65,14 @@ export const StudentQuizPicker = ({ module, myAttempts = [], onStart, onViewResu
     const negativeMark = daySettings.negativeMark || 0;
     const locked = !retestAllowed && !!last;
     const pct = last ? Number(last.scorePct) || 0 : null;
+    // Mix bar: each question once, by its own level ("All" questions shown as All)
+    const mix = questionLevelOptions
+      .map((lvl) => ({ ...lvl, count: questions.filter((q) => getDifficultyMeta(q.difficulty).id === lvl.id).length }))
+      .filter((l) => l.count > 0);
+    // Level buttons: "All" questions count in every level; levels the admin hid in this day are left out
+    const hiddenLevels = target.general ? {} : dayHiddenLevels(module, target.sectionId, target.day);
     const levels = difficultyLevels
+      .filter((lvl) => !hiddenLevels[lvl.id])
       .map((lvl) => ({ ...lvl, count: questions.filter((q) => matchesDifficulty(q.difficulty, lvl.id)).length }))
       .filter((l) => l.count > 0);
 
@@ -110,15 +118,15 @@ export const StudentQuizPicker = ({ module, myAttempts = [], onStart, onViewResu
         </div>
 
         {/* Level mix */}
-        {levels.length > 0 && (
+        {mix.length > 0 && (
           <div className="px-4">
             <div className="flex h-1.5 rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800" aria-hidden="true">
-              {levels.map((l) => (
+              {mix.map((l) => (
                 <span key={l.id} className={toneOf(l.color).bar} style={{ width: `${(l.count / questions.length) * 100}%` }} />
               ))}
             </div>
             <p className="mt-1.5 flex items-center gap-3 flex-wrap text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              {levels.map((l) => (
+              {mix.map((l) => (
                 <span key={l.id} className="inline-flex items-center gap-1">
                   <span className={`w-1.5 h-1.5 rounded-full ${toneOf(l.color).dot}`} />
                   {l.count} {l.label}

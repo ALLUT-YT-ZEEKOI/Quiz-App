@@ -7,6 +7,7 @@ import { DoubtQuestionButton } from '../doubts/DoubtQuestionButton';
 import { Modal, QuestionLevelFilter, primaryBtn, secondaryBtn } from './MockTestUi';
 import { formatClock, getSavedAnswers, saveAnswers } from '../../utils/mockTests';
 import { orderQuestions, orderOptions } from '../../utils/shuffle';
+import { visibleMockQuestions } from '../../utils/questionLevels';
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
@@ -19,7 +20,7 @@ export const MockTestAttempt = ({ test, session, onExit, onSubmitted }) => {
   // Shuffled per student and per attempt when the admin turned it on (same order after a reload).
   // Answers keep the option's original number, so the server marks them as usual.
   const shuffleSeed = `${currentUserId}:${test.id}:${session?.startedAt || session?.deadline || ''}`;
-  const questions = orderQuestions(test.questions || [], !!test.shuffleQuestions, shuffleSeed);
+  const questions = orderQuestions(visibleMockQuestions(test), !!test.shuffleQuestions, shuffleSeed);
   const total = questions.length;
 
   const [answers, setAnswers] = useState(() => getSavedAnswers(test.id, currentUserId));
@@ -155,7 +156,7 @@ export const MockTestAttempt = ({ test, session, onExit, onSubmitted }) => {
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4">
         {/* Question */}
         <div className="p-4 sm:p-6 rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4">
-          <QuestionLevelFilter questions={questions} value={activeLevel} onChange={changeLevel} disableEmpty />
+          <QuestionLevelFilter questions={questions} value={activeLevel} onChange={changeLevel} disableEmpty hiddenLevels={test.hiddenLevels} />
           {Number(test.negativeMark) > 0 && (
             <p className="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs font-semibold">
               Negative marking: <strong>−{test.negativeMark}</strong> for each wrong answer. Skipping a question costs nothing.

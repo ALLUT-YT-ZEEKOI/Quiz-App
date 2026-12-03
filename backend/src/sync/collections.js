@@ -7,6 +7,7 @@ import { getDb } from '../db.js';
 import { scoreModuleQuiz } from '../services/scoring.js';
 import { testPinId } from '../services/testPins.js';
 import { applyContentAccess, CONTENT_ACCESS_SETTING_ID } from '../services/contentAccess.js';
+import { visibleMockQuestions } from '../services/questionLevels.js';
 
 const byId = (item) => item?.id;
 
@@ -139,10 +140,10 @@ export const sanitizeForStudent = (name, item, ctx) => {
   }
 
   if (name === 'mockTests') {
-    // Answers are only revealed in the student's own scored attempt
+    // Answers are only revealed in the student's own scored attempt; levels the admin hid are left out
     return {
       ...item,
-      questions: (item.questions || []).map(({ correctAnswer, explanation, ...q }) => q)
+      questions: visibleMockQuestions(item).map(({ correctAnswer, explanation, ...q }) => q)
     };
   }
 

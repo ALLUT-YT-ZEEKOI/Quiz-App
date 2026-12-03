@@ -1,3 +1,5 @@
+import { visibleMockQuestions } from './questionLevels.js';
+
 // Server-side scoring: students' scores are always recalculated from the stored
 // questions, so a modified browser can't submit a fake score.
 
@@ -107,7 +109,8 @@ export const scoreModuleQuiz = (subject, attempt) => {
  * Each question is worth 1 mark. Kept in step with src/utils/mockTests.js in the frontend.
  */
 export const scoreMockTest = (test, answers) => {
-  const questions = test.questions || [];
+  // Only the questions students were shown count (levels the admin hid are left out)
+  const questions = visibleMockQuestions(test);
   const picked = answers && typeof answers === 'object' ? answers : {};
   let correctCount = 0;
   let incorrectCount = 0;

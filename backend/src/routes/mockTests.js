@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getDb } from '../db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { scoreMockTest } from '../services/scoring.js';
+import { visibleMockQuestions } from '../services/questionLevels.js';
 import { buildStudentContext, canStudentSeeMockTest } from '../sync/collections.js';
 
 export const mockTestsRouter = Router();
@@ -44,7 +45,7 @@ mockTestsRouter.post('/:testId/start', studentOnly, async (req, res, next) => {
     if (!canStudentSeeMockTest(test, await buildStudentContext(studentId))) {
       return res.status(403).json({ error: 'This mock test is only for students of another batch.' });
     }
-    if (!(test.questions || []).length) return res.status(403).json({ error: 'This mock test has no questions yet.' });
+    if (!visibleMockQuestions(test).length) return res.status(403).json({ error: 'This mock test has no questions yet.' });
     const previous = await db.collection('mock_attempts').countDocuments({ studentId, testId: test.id, _deleted: { $ne: true } });
     if (previous > 0 && !test.allowRetest) {
       return res.status(403).json({ error: 'You have already taken this mock test. Retests are not allowed for it.' });

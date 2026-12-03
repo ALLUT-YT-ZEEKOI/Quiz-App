@@ -1,3 +1,5 @@
+import { isQuestionLevelHidden } from './questionLevels';
+
 // Module sections: Subject -> Module -> Sections -> Videos
 //
 // Data shape:
@@ -233,6 +235,7 @@ export const quizMarks = (correct, wrong, total, negativeMark = 0) => {
 // Visibility of practice questions (admin's eye toggle in Questions & Answers):
 //   section.qaHidden = true          -> the whole section's questions are hidden from students
 //   section.hiddenDays = { "2": true } -> only that day's questions are hidden
+//   section.hiddenLevels = { "2": { hard: true } } -> only that level of that day is hidden
 // The backend applies the same rule (backend/src/services/contentAccess.js).
 // ---------------------------------------------------------------------------
 
@@ -244,11 +247,19 @@ export const isSectionQaHidden = (module, sectionId) =>
 export const isDayHidden = (module, sectionId, day) =>
   !!(module?.sections || []).find((s) => s.id === sectionId)?.hiddenDays?.[String(Number(day) || 1)];
 
-/** True when students may not see this question (its section or its day is hidden). */
+/**
+ * Levels the admin hid in one day, e.g. { hard: true } (section.hiddenLevels["2"]).
+ * See src/utils/questionLevels.js for how "All" questions follow them.
+ */
+export const dayHiddenLevels = (module, sectionId, day) =>
+  (module?.sections || []).find((s) => s.id === sectionId)?.hiddenLevels?.[String(Number(day) || 1)] || {};
+
+/** True when students may not see this question (its section, its day or its level in that day is hidden). */
 export const isQuestionHiddenFromStudents = (module, q) => {
   const section = (module?.sections || []).find((s) => s.id === q?.sectionId);
   if (!section) return false; // unsorted questions follow the module's own Q&A access
-  return !!section.qaHidden || !!section.hiddenDays?.[String(Number(q.day) || 1)];
+  const dayKey = String(Number(q.day) || 1);
+  return !!section.qaHidden || !!section.hiddenDays?.[dayKey] || isQuestionLevelHidden(section.hiddenLevels?.[dayKey], q);
 };
 
 /**
