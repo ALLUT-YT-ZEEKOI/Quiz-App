@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   Shield,
@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { StudentSignupForm, SetNewPasswordForm } from './StudentSignupForm';
 import { APP_VERSION } from '../../utils/version';
+import { isAdminLoginPath } from '../../utils/adminLogin';
 
 export const AuthModal = ({ isOpen = true, onClose }) => {
   const {
@@ -42,19 +43,8 @@ export const AuthModal = ({ isOpen = true, onClose }) => {
   const [signingIn, setSigningIn] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Detect role from URL on startup (/admin vs /student)
-  const [authRole, setAuthRole] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const path = window.location.pathname.toLowerCase();
-      if (path.startsWith('/admin') || window.location.search.includes('role=admin')) {
-        return 'admin';
-      }
-      if (path.startsWith('/student') || window.location.search.includes('role=student')) {
-        return 'student';
-      }
-    }
-    return 'student'; // Default to student for general public
-  });
+  // The admin form only shows at the admin login address (/Adi); everywhere else students sign in or register
+  const [authRole] = useState(() => (isAdminLoginPath() ? 'admin' : 'student'));
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -63,30 +53,7 @@ export const AuthModal = ({ isOpen = true, onClose }) => {
   const [resetEmail, setResetEmail] = useState('');
   const [resetSent, setResetSent] = useState(false);
 
-  // Sync state if URL changes externally
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const path = window.location.pathname.toLowerCase();
-      if (path.startsWith('/admin')) {
-        setAuthRole('admin');
-      } else if (path.startsWith('/student')) {
-        setAuthRole('student');
-      }
-    }
-  }, []);
-
   if (!isOpen) return null;
-
-  const handleRoleTabChange = (role) => {
-    setAuthRole(role);
-    setStudentMode('signin');
-    setErrorMessage('');
-    setUsername('');
-    setPassword('');
-    if (typeof window !== 'undefined') {
-      window.history.replaceState(null, '', role === 'admin' ? '/admin' : '/student');
-    }
-  };
 
   const handleFormSubmit = async (e) => {
     e.preventDefault();
@@ -311,35 +278,6 @@ export const AuthModal = ({ isOpen = true, onClose }) => {
         {/* Center Container for Forms */}
         <div className="w-full max-w-md mx-auto my-auto py-2">
           
-          {/* Segmented Role Switcher: Student vs Admin */}
-          <div className="grid grid-cols-2 p-1.5 bg-slate-100 dark:bg-slate-900/90 rounded-2xl mb-6 border border-slate-200/80 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => handleRoleTabChange('student')}
-              className={`flex items-center justify-center gap-2 py-2.5 text-xs font-extrabold rounded-xl transition-all duration-200 ${
-                authRole === 'student'
-                  ? 'bg-white dark:bg-[#0E282E] text-teal-700 dark:text-teal-300 shadow-md shadow-slate-200/50 dark:shadow-black/20'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <GraduationCap className={`w-4 h-4 ${authRole === 'student' ? 'text-teal-600 dark:text-teal-400' : ''}`} />
-              <span>Student Portal</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleRoleTabChange('admin')}
-              className={`flex items-center justify-center gap-2 py-2.5 text-xs font-extrabold rounded-xl transition-all duration-200 ${
-                authRole === 'admin'
-                  ? 'bg-white dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 shadow-md shadow-slate-200/50 dark:shadow-black/20 border border-amber-500/20'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <Shield className={`w-4 h-4 ${authRole === 'admin' ? 'text-amber-500' : ''}`} />
-              <span>Admin / Faculty</span>
-            </button>
-          </div>
-
           {/* ============================================================ */}
           {/* 1. STUDENT REGISTRATION FLOW                                 */}
           {/* ============================================================ */}
@@ -653,19 +591,6 @@ export const AuthModal = ({ isOpen = true, onClose }) => {
                 </button>
               </form>
 
-              {/* Student Link */}
-              <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800/80 text-center">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Are you a student?{' '}
-                  <button
-                    type="button"
-                    onClick={() => handleRoleTabChange('student')}
-                    className="font-bold text-teal-600 dark:text-teal-400 hover:underline"
-                  >
-                    Switch to Student Login
-                  </button>
-                </p>
-              </div>
             </div>
           )}
         </div>

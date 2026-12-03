@@ -24,6 +24,7 @@ import { buildStudentFromRegistration, normalizePhone } from '../utils/studentRe
 import { formatRollNumber, normalizeRollInput, rollSeq } from '../utils/rollNumbers';
 import { buildSavedQuestion, savedIdFor } from '../utils/savedQuestions';
 import { ALL_LEVEL_ID, isAllLevelWord, visibleMockQuestions } from '../utils/questionLevels';
+import { returnAdminToLogin, ADMIN_LOGIN_PATH } from '../utils/adminLogin';
 import { api, backendEnabled, getToken, setToken, clearToken, setUnauthorizedHandler } from '../api/client';
 import { SyncManager } from '../api/syncManager';
 import {
@@ -1220,6 +1221,7 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   const endServerSession = useCallback(() => {
+    returnAdminToLogin(); // an admin page goes back to /Adi, where the admin login form is
     clearToken();
     try { localStorage.setItem('qsap_auth', 'false'); } catch (e) {}
     syncRef.current?.reset();
@@ -1327,7 +1329,8 @@ export const AppProvider = ({ children }) => {
   const getPortalUrl = (role) => {
     if (typeof window === 'undefined') return '';
     const origin = window.location.origin;
-    return `${origin}/${role === 'teacher' || role === 'admin' ? 'admin' : 'student'}`;
+    // Admin login is only at /Adi; students sign in at the site's home page
+    return role === 'teacher' || role === 'admin' ? `${origin}${ADMIN_LOGIN_PATH}` : origin;
   };
 
   // Copy portal URL to clipboard with user toast feedback
@@ -1422,6 +1425,7 @@ export const AppProvider = ({ children }) => {
 
   // Logout handler
   const logout = () => {
+    returnAdminToLogin();
     if (backendEnabled) endServerSession();
     setActiveMockTest(null);
     setIsAuthenticated(false);
